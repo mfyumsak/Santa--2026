@@ -5,3 +5,4 @@ hcub/hcub_solver
 hcub/hcub_solver2
 lns3/elns
 kaggle_tri/ds/*.txt
+kaggle_cone/qds/cone_queries.txt

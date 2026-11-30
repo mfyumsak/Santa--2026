@@ -8,7 +8,7 @@ csv.field_size_limit(10**9)
 SHARD = 0
 NSHARD = 4
 T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 2.6 * 3600))
-TPER = 150.0
+TPER = 450.0   # 2026-11-30: longer anneals on hot puzzles
 CFG = ["--rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 2 --T 0.2 --rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 1 --T 0.2 --rb 0.85 --deep 0.4",

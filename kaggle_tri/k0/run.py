@@ -62,6 +62,7 @@ try:   # 2026-11-30: whole-set rounds gave ~0 (2 in 10.6 h x 4 kernels) while ho
     H24 = [k for k in sorted(P) if k in set(open(pick("hot24.txt", "santa2026-best-programs")).read().split()) and len(B[k]) >= 20]
     if len(H24) >= 2 * NSHARD:
         mine = H24[SHARD::NSHARD]   # only puzzles that changed in the last 24 h, sharded
+        TPER = 600.0   # 2026-11-30: 150 s on hot puzzles gave 0 in two rounds; try longer anneals
         print("hot24 mode", len(H24), flush=True)
 except Exception as e:
     print("no hot24.txt", e, flush=True)

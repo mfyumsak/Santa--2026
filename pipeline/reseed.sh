@@ -7,7 +7,10 @@ ROOT=/mnt/project-files/santa2026
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 DS=$REPO/kaggle_tri/ds; W=${WORK:?WORK gerekli}
 [ "${RESEED_FORCE:-0}" = 1 ] || for k in 0 1 2 3 4; do
-  s=$(timeout 60 kaggle kernels status mfurkanyumsak/santa2026-triwalk-private-$k 2>&1 | tail -1)
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    s=$(timeout 60 kaggle kernels status mfurkanyumsak/santa2026-triwalk-private-$k 2>&1 | tail -1)
+    case "$s" in *"rate limited"*) sleep 60;; *) break;; esac
+  done
   case "$s" in *COMPLETE*|*ERROR*|*CANCEL*) ;; *) echo "RESEED SKIP: k$k $s"; exit 0;; esac
 done
 # hot: son tohumdan beri değişen bulmacalar + yusuketogashi geçmişinde son 12 saatte kısalanlar (Apache-2.0 veri)
@@ -48,5 +51,8 @@ for i in $(seq 1 60); do
   [ -n "$s" ] && [ "$s" != "$D0" ] && break; sleep 15
 done
 [ -n "$s" ] && [ "$s" != "$D0" ] || { echo "RESEED FAIL: dataset sürümü hazır değil"; exit 1; }
-ok=0; for k in 0 1 2 3 4; do o=$(timeout 120 kaggle kernels push -p $REPO/kaggle_tri/k$k 2>&1 | tail -1); echo "$o"; case "$o" in *successfully*) ok=$((ok+1));; esac; done
+ok=0; for k in 0 1 2 3 4; do
+  for try in 1 2 3 4 5 6; do o=$(timeout 120 kaggle kernels push -p $REPO/kaggle_tri/k$k 2>&1 | tail -1); case "$o" in *"rate limited"*) sleep 60;; *) break;; esac; done
+  echo "$o"; case "$o" in *successfully*) ok=$((ok+1));; esac
+done
 echo "RESEED OK: $ok/5 kernel başlatıldı"

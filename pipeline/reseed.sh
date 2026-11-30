@@ -6,7 +6,7 @@ set -e
 ROOT=/mnt/project-files/santa2026
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 DS=$REPO/kaggle_tri/ds; W=${WORK:?WORK gerekli}
-for k in 0 1 2 3 4; do
+[ "${RESEED_FORCE:-0}" = 1 ] || for k in 0 1 2 3 4; do
   s=$(timeout 60 kaggle kernels status mfurkanyumsak/santa2026-triwalk-private-$k 2>&1 | tail -1)
   case "$s" in *COMPLETE*|*ERROR*|*CANCEL*) ;; *) echo "RESEED SKIP: k$k $s"; exit 0;; esac
 done
@@ -48,5 +48,5 @@ for i in $(seq 1 60); do
   [ -n "$s" ] && [ "$s" != "$D0" ] && break; sleep 15
 done
 [ -n "$s" ] && [ "$s" != "$D0" ] || { echo "RESEED FAIL: dataset sürümü hazır değil"; exit 1; }
-for k in 0 1 2 3 4; do timeout 120 kaggle kernels push -p $REPO/kaggle_tri/k$k | tail -1; done
-echo "RESEED OK"
+ok=0; for k in 0 1 2 3 4; do o=$(timeout 120 kaggle kernels push -p $REPO/kaggle_tri/k$k 2>&1 | tail -1); echo "$o"; case "$o" in *successfully*) ok=$((ok+1));; esac; done
+echo "RESEED OK: $ok/5 kernel başlatıldı"

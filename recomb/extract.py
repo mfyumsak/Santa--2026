@@ -1,0 +1,81 @@
+"""Arşivdeki üretici kenarlarından (collect.py) her bulmaca için CP-SAT ile en kısa çok çıktılı DAG'ı seç,
+48 register'a sığdır, doğrula. Kullanım: python extract.py puzzles.csv best.csv archive.jsonl out.csv [tlim] [procs]
+Çıktı: out.csv (yalnız kısalanlar yerine konmuş tam submission) + stderr'de bulmaca başına: mevcut / havuz / sığan."""
+import sys, csv, json, time, collections, os
+sys.path.insert(0, '/home/user/santa--2026/cone')
+csv.field_size_limit(1 << 30)
+from multiprocessing import Pool
+pz, bestf, arch, outf = sys.argv[1:5]
+TL = float(sys.argv[5]) if len(sys.argv) > 5 else 10
+NP = int(sys.argv[6]) if len(sys.argv) > 6 else 4
+P = {r["id"]: r for r in csv.DictReader(open(pz))}
+BEST = {r["id"]: json.loads(r["program"]) for r in csv.DictReader(open(bestf))}
+
+def work(line):
+    from ortools.sat.python import cp_model
+    from apply_sav import fit
+    R = json.loads(line); k = R["k"]; p = P[k]
+    st = json.loads(p["starting_values"]); tg = json.loads(p["targets"]); L = int(p["value_limit"])
+    stset = set(st); edges = [tuple(e) for e in R["edges"] if e[3] not in stset]
+    if R["nsig"] < 2: return k, len(BEST[k]), None, None, None
+    prod = collections.defaultdict(list); vals = set()
+    for i, (op, a, b, v) in enumerate(edges):
+        prod[v].append(i); vals.update((a, b, v))
+    ns = [v for v in vals if v not in stset]
+    m = cp_model.CpModel()
+    use = {v: m.NewBoolVar("") for v in ns}
+    take = [m.NewBoolVar("") for _ in edges]
+    N = len(ns) + 1
+    rank = {v: m.NewIntVar(1, N, "") for v in ns}
+    for t in tg:
+        if t in stset: continue
+        if t not in use: return k, len(BEST[k]), None, None, None
+        m.Add(use[t] == 1)
+    for v in ns: m.Add(sum(take[i] for i in prod[v]) == use[v])
+    for i, (op, a, b, v) in enumerate(edges):
+        for x in {a, b}:
+            if x in stset: continue
+            m.AddImplication(take[i], use[x])
+            m.Add(rank[x] < rank[v]).OnlyEnforceIf(take[i])
+    m.Minimize(sum(take))
+    # hint: incumbent
+    reg = [None] * 48
+    for i, v in enumerate(st): reg[i] = v
+    inc = set(); pos = {}
+    for n, (op, a, b, d) in enumerate(BEST[k]):
+        x, y = reg[a], reg[b]
+        r = {"+": x + y, "-": x - y, "*": x * y, "/": x // y if y else 0}[op]
+        if op in "+*" and x > y: x, y = y, x
+        inc.add((op, x, y, r)); reg[d] = r; pos.setdefault(r, n)
+    for i, e in enumerate(edges): m.AddHint(take[i], 1 if e in inc and pos.get(e[3]) is not None else 0)
+    s = cp_model.CpSolver(); s.parameters.max_time_in_seconds = TL; s.parameters.num_workers = 1
+    st_ = s.Solve(m)
+    if st_ not in (cp_model.OPTIMAL, cp_model.FEASIBLE): return k, len(BEST[k]), None, None, None
+    obj = int(round(s.ObjectiveValue())); opt = st_ == cp_model.OPTIMAL
+    if obj >= len(BEST[k]): return k, len(BEST[k]), obj, None, opt
+    rec = {}; rk = {}
+    for i, (op, a, b, v) in enumerate(edges):
+        if s.Value(take[i]): rec[v] = (op, a, b) if op in "+*" or True else None; rk[v] = s.Value(rank[v])
+    # '-' and '/': edge stores (op, x, y, r) with r = x op y already in operand order
+    order = sorted(rec, key=lambda v: rk[v])
+    got = fit(rec, order, st, tg, L, tries=8)
+    return k, len(BEST[k]), obj, (got[1] if got else None), opt
+
+if __name__ == "__main__":
+    lines = open(arch).read().splitlines()
+    ONLY = set(os.environ.get("ONLY", "").split()) if os.environ.get("ONLY") else None
+    if ONLY: lines = [l for l in lines if json.loads(l)["k"] in ONLY]
+    t0 = time.time(); out = dict(BEST); gain = 0; pool_gain = 0; nopt = 0
+    with Pool(NP) as pl:
+        for k, cur, obj, prog, opt in pl.imap_unordered(work, lines, chunksize=1):
+            if obj is not None and not opt: print(f"NOOPT {k} cur={cur} pool={obj}", file=sys.stderr, flush=True)
+            if obj is None: print(f"NOSOL {k} cur={cur}", file=sys.stderr, flush=True)
+            if obj is not None:
+                if obj < cur: pool_gain += cur - obj
+                if opt: nopt += 1
+                if obj < cur: print(f"{k} cur={cur} pool={obj} fit={len(prog) if prog else None} opt={opt}", file=sys.stderr, flush=True)
+            if prog and len(prog) < len(out[k]): gain += len(out[k]) - len(prog); out[k] = prog
+    with open(outf, "w", newline="") as f:
+        w = csv.writer(f); w.writerow(["id", "program"])
+        for k in sorted(P): w.writerow([k, json.dumps(out[k], separators=(",", ":"))])
+    print(f"pool_gain={pool_gain} fit_gain={gain} optimal={nopt} score={sum(map(len, out.values()))} ({time.time()-t0:.0f}s)", file=sys.stderr)

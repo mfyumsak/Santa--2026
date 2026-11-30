@@ -1,0 +1,52 @@
+#!/bin/bash
+# update.sh'den SONRA: 4 triwalk kerneli bittiyse (COMPLETE/ERROR), en güncel submission_best.csv + hot.txt + cur.csv
+# (önceki çalışmanın yürüyüş durumu) ile private dataset'i güncelle ve kernelleri yeniden başlat. Çalışıyorlarsa çık.
+# Gereken: WORK = update.sh'nin aynı çalışmadaki WORK dizini (own_santa2026-triwalk-private-k/cur.csv oradan okunur).
+set -e
+ROOT=/mnt/project-files/santa2026
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+DS=$REPO/kaggle_tri/ds; W=${WORK:?WORK gerekli}
+for k in 0 1 2 3 4; do
+  s=$(timeout 60 kaggle kernels status mfurkanyumsak/santa2026-triwalk-private-$k 2>&1 | tail -1)
+  case "$s" in *COMPLETE*|*ERROR*|*CANCEL*) ;; *) echo "RESEED SKIP: k$k $s"; exit 0;; esac
+done
+# hot: son tohumdan beri değişen bulmacalar + yusuketogashi geçmişinde son 12 saatte kısalanlar (Apache-2.0 veri)
+mkdir -p $W/yh; timeout 120 kaggle datasets download -d yusuketogashi/santa-2026-frontier-history-pool -f history_changes.csv -p $W/yh >/dev/null 2>&1 || true
+python3 -I - "$DS/best.csv" "$ROOT/submission_best.csv" "$W/yh/history_changes.csv" "$DS/hot.txt" "$W" "$DS/cur.csv" <<'PY'
+import csv, json, sys, os, glob, datetime
+csv.field_size_limit(1 << 30)
+old, new, hist, hotf, W, curf = sys.argv[1:7]
+O = {r["id"]: r["program"] for r in csv.DictReader(open(old))}
+N = {r["id"]: r["program"] for r in csv.DictReader(open(new))}
+hot = {k for k in N if O.get(k) != N[k]}
+try:
+    cut = (datetime.datetime.utcnow() - datetime.timedelta(hours=12)).strftime("%Y-%m-%d %H:%M")
+    hot |= {r["id"] for r in csv.DictReader(open(hist)) if r["snapshot_utc"] >= cut and r["id"] in N}
+except Exception as e: print("history yok", e)
+open(hotf, "w").write("\n".join(sorted(hot)) + "\n"); print("hot", len(hot))
+hot24 = set(hot)
+try:
+    cut24 = (datetime.datetime.utcnow() - datetime.timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
+    hot24 |= {r["id"] for r in csv.DictReader(open(hist)) if r["snapshot_utc"] >= cut24 and r["id"] in N}
+except Exception as e: print("history yok", e)
+open(os.path.join(os.path.dirname(hotf), "hot24.txt"), "w").write("\n".join(sorted(hot24)) + "\n"); print("hot24", len(hot24))
+cur = {}
+for f in glob.glob(os.path.join(W, "own_santa2026-triwalk-private-*", "cur.csv")):
+    for r in csv.DictReader(open(f)):
+        k = r["id"]
+        if k in N and len(json.loads(r["program"])) == len(json.loads(N[k])) and r["program"] != N[k]: cur[k] = r["program"]
+with open(curf, "w", newline="") as fo:
+    w = csv.writer(fo); w.writerow(["id", "program"])
+    for k in sorted(cur): w.writerow([k, cur[k]])
+print("cur", len(cur))
+PY
+cp $ROOT/submission_best.csv $DS/best.csv
+D0=$(timeout 60 kaggle datasets files mfurkanyumsak/santa2026-best-programs 2>/dev/null | awk '$1=="best.csv"{print $3, $4}')
+timeout 300 kaggle datasets version -p $DS -m "reseed $(python3 $ROOT/validate.py $ROOT/data/puzzles.csv $DS/best.csv | tail -1 | sed 's/.*score=//')" | tail -1
+for i in $(seq 1 60); do
+  s=$(timeout 60 kaggle datasets files mfurkanyumsak/santa2026-best-programs 2>/dev/null | awk '$1=="best.csv"{print $3, $4}')
+  [ -n "$s" ] && [ "$s" != "$D0" ] && break; sleep 15
+done
+[ -n "$s" ] && [ "$s" != "$D0" ] || { echo "RESEED FAIL: dataset sürümü hazır değil"; exit 1; }
+for k in 0 1 2 3 4; do timeout 120 kaggle kernels push -p $REPO/kaggle_tri/k$k | tail -1; done
+echo "RESEED OK"

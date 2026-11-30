@@ -3,3 +3,5 @@ data/
 __pycache__/
 hcub/hcub_solver
 hcub/hcub_solver2
+lns3/elns
+kaggle_tri/ds/*.txt

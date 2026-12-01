@@ -1,7 +1,7 @@
 #!/bin/bash
 # EQ zincirinde bir nesil daha: önceki neslin EQUAL satırlarından alternatif programlar üret, GPU konide ara,
 # kısalmaları 48 register'a sığdır, doğrula, daha iyiyse own_gains.csv + gönderim. (furkan: haftada en fazla 10 sa GPU, 2026-11-30)
-# Kullanım: WORK=dir bash eq_chain.sh onceki_nesil.csv onceki_all.txt K EQ(0|1)
+# Kullanım: WORK=dir bash eq_chain.sh onceki_nesil.csv onceki_all.txt K EQ(0|1)   (onceki_all.txt = "-" ise onceki_nesil.csv doğrudan aranır)
 # Sorgular 5.500'lük parçalara bölünür (GPU kernel sınırı 60 dk; ~5 dk / 1.000 sorgu).
 set -e
 ROOT=/mnt/project-files/santa2026; REPO=$(cd "$(dirname "$0")/.." && pwd); W=${WORK:?}; mkdir -p $W
@@ -10,7 +10,8 @@ PZ=$ROOT/data/puzzles.csv; LOG=$ROOT/gpu_log.txt; touch $LOG
 budget() { WK=$(date -u -d "last monday" +%F); [ "$(date -u +%u)" = 1 ] && WK=$(date -u +%F)
   awk -v w="$WK" '$1>=w{s+=$3} END{print s+0}' $LOG; }
 cd $REPO/cone
-python3 eq_alts.py $PZ $PREV $W/gen.csv $K $PALL | tail -1
+if [ "$PALL" = "-" ]; then cp $PREV $W/gen.csv   # hazır alternatif programlar (ör. alt_collect.py çıktısı)
+else python3 eq_alts.py $PZ $PREV $W/gen.csv $K $PALL | tail -1; fi
 python3 gen_queries.py $PZ $W/gen.csv $W/q.txt | tail -1
 split -l 5500 -d $W/q.txt $W/qpart_
 : > $W/all.txt

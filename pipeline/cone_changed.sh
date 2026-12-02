@@ -9,6 +9,7 @@ PZ=$ROOT/data/puzzles.csv; LOG=$ROOT/gpu_log.txt; touch $LOG
 WK=$(date -u -d "last monday" +%F 2>/dev/null); [ "$(date -u +%u)" = 1 ] && WK=$(date -u +%F)
 USED=$(awk -v w="$WK" '$1>=w{s+=$3} END{print s+0}' $LOG)
 [ "$(echo "$USED > 570" | bc)" = 1 ] && { echo "CONE SKIP: bu hafta $USED dk GPU kullanıldı"; exit 0; }
+[ -f $ROOT/eqfresh_state ] && { echo "CONE SKIP: eq_fresh GPU turu bekliyor (aynı kernel)"; exit 0; }
 cp $ROOT/submission_best.csv $W/base.csv
 [ -f $ROOT/cone_base.csv ] || cp $W/base.csv $ROOT/cone_base.csv
 python3 -I - $ROOT/cone_base.csv $W/base.csv $W/changed.csv <<'PY'

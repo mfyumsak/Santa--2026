@@ -45,6 +45,8 @@ print("cur", len(cur))
 PY
 # soy (lineage) havuzu, 2026-12-02: en iyiyle aynı uzunlukta alternatifler (k0-k3 bunlardan yürüyüş başlatır).
 # Önce son turda yürünmüş alternatifler (linv.csv), sonra önceki havuz, sonra herkese açık dosyalar; bulmaca başına en fazla 12.
+# taze GPU EQ alternatifleri: bekleyen tur bittiyse topla (eq_alts_fresh.csv), havuz kurulduktan sonra yenisini başlat
+bash $REPO/pipeline/eq_fresh.sh collect 2>&1 | tail -3 || true
 # 2026-12-02: daha önce yürünmüşler atlanır (lin_walked.txt); önce taze dış kaynaklar (herkese açık dosyalar, GPU EQ
 # alternatifleri), sonra kendi uç noktalarımız (bulmaca başına en fazla 3), en son eski havuzun yürünmemiş kalanları.
 { MAXK=12 MAXV=3 WALKED=$ROOT/lin_walked.txt timeout 900 python3 -I $REPO/pipeline/lin_pool.py $ROOT/data/puzzles.csv $ROOT/submission_best.csv $W/lin_new.csv \
@@ -72,3 +74,4 @@ ok=0; for k in 0 1 2 3 4; do
   echo "$o"; case "$o" in *successfully*) ok=$((ok+1));; esac
 done
 echo "RESEED OK: $ok/5 kernel başlatıldı"
+bash $REPO/pipeline/eq_fresh.sh push 2>&1 | tail -2 || true

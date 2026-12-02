@@ -59,7 +59,11 @@ except Exception:
     HOT = set()
 mine = [k for k in sorted(P) if k in HOT and len(B[k]) >= 20]   # k4: every hot puzzle, one slot per round
 print("puzzles", len(mine), "hot", len(HOT), flush=True)
-if not mine: write_out(); raise SystemExit("no hot puzzles")
+if not mine:   # 2026-12-02: empty hot.txt crashed here (write_out not yet defined); fall back to hot24, then the largest puzzles
+    try: mine = [k for k in sorted(P) if k in set(open(pick("hot24.txt", "santa2026-best-programs")).read().split()) and len(B[k]) >= 20]
+    except Exception: mine = []
+    if not mine: mine = sorted(P, key=lambda k: -len(B[k]))[:120]
+    print("fallback puzzles", len(mine), flush=True)
 CUR = {k: B[k] for k in mine}   # walking state (equal-length variants continue the walk)
 try:   # walking state saved by the previous run (cur.csv), used only if it is valid and as short as best
     nc = 0

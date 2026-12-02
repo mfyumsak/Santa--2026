@@ -59,6 +59,9 @@ push)
   WK=$(date -u -d "last monday" +%F); [ "$(date -u +%u)" = 1 ] && WK=$(date -u +%F)
   U=$(awk -v w="$WK" '$1>=w{s+=$3} END{print s+0}' $LOG)
   [ "$(echo "$U > 540" | bc)" = 1 ] && { echo "EQFRESH SKIP: bu hafta $U dk GPU kullanıldı"; exit 0; }
+  # aynı tabanda EQ hamleleri büyük ölçüde aynı alternatifleri verir: günde en fazla bir tur
+  L=$(awk '$4=="eqfresh"{d=$1" "$2} END{print d}' $LOG)
+  [ -n "$L" ] && [ $(( $(date -u +%s) - $(date -u -d "$L" +%s) )) -lt 72000 ] && { echo "EQFRESH SKIP: son tur $L UTC (20 saat dolmadı)"; exit 0; }
   cp $ROOT/submission_best.csv $D/base.csv
   cd $REPO/cone; python3 gen_queries.py $PZ $D/base.csv $D/q_all.txt | tail -1
   head -5500 $D/q_all.txt > $D/q.txt   # GPU kernel sınırı 60 dk (~5 dk / 1.000 sorgu)

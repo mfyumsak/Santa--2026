@@ -45,10 +45,19 @@ print("cur", len(cur))
 PY
 # soy (lineage) havuzu, 2026-12-02: en iyiyle aynı uzunlukta alternatifler (k0-k3 bunlardan yürüyüş başlatır).
 # Önce son turda yürünmüş alternatifler (linv.csv), sonra önceki havuz, sonra herkese açık dosyalar; bulmaca başına en fazla 12.
-{ MAXK=12 timeout 900 python3 -I $REPO/pipeline/lin_pool.py $ROOT/data/puzzles.csv $ROOT/submission_best.csv $W/lin_new.csv \
-    $(ls $W/own_santa2026-triwalk-private-*/linv.csv $ROOT/local_linv.csv 2>/dev/null) $ROOT/lin_pool.csv \
-    $(find $W -name "*.csv" -size +100k ! -name merged.csv ! -name opt.csv ! -name linv.csv ! -name lin_new.csv) | tail -1 \
-  && cp $W/lin_new.csv $ROOT/lin_pool.csv; } || echo "lin havuzu güncellenemedi, eskisi kullanılıyor"
+# 2026-12-02: daha önce yürünmüşler atlanır (lin_walked.txt); önce taze dış kaynaklar (herkese açık dosyalar, GPU EQ
+# alternatifleri), sonra kendi uç noktalarımız (bulmaca başına en fazla 3), en son eski havuzun yürünmemiş kalanları.
+{ MAXK=12 MAXV=3 WALKED=$ROOT/lin_walked.txt timeout 900 python3 -I $REPO/pipeline/lin_pool.py $ROOT/data/puzzles.csv $ROOT/submission_best.csv $W/lin_new.csv \
+    $(find $W -name "*.csv" -size +100k ! -name merged.csv ! -name opt.csv ! -name linv.csv ! -name lin_new.csv ! -name cur.csv) \
+    $(ls $ROOT/eq_alts_fresh*.csv 2>/dev/null) \
+    $(ls $W/own_santa2026-triwalk-private-*/linv.csv $ROOT/local_linv.csv 2>/dev/null) $ROOT/lin_pool.csv | tail -1 \
+  && cp $W/lin_new.csv $ROOT/lin_pool.csv \
+  && python3 -I -c "
+import csv, json, hashlib, sys
+csv.field_size_limit(1 << 30)
+with open(sys.argv[2], 'a') as f:
+    for r in csv.DictReader(open(sys.argv[1])): f.write(hashlib.md5(json.dumps(json.loads(r['program']), separators=(',', ':')).encode()).hexdigest()[:16] + chr(10))
+" $ROOT/lin_pool.csv $ROOT/lin_walked.txt; } || echo "lin havuzu güncellenemedi, eskisi kullanılıyor"
 [ -f $ROOT/lin_pool.csv ] && cp $ROOT/lin_pool.csv $DS/lin.csv
 cp $ROOT/submission_best.csv $DS/best.csv
 D0=$(timeout 60 kaggle datasets files mfurkanyumsak/santa2026-best-programs 2>/dev/null | awk '$1=="best.csv"{print $3, $4}')

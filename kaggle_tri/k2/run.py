@@ -79,6 +79,22 @@ try:   # walking state saved by the previous run (cur.csv), used only if it is v
 except Exception as e:
     print("no cur.csv", e, flush=True)
 
+ITEMS = None; LINV = []
+try:   # 2026-12-02 lineage runs (suyongan notes, 125,303: restarting the walk from a stored equal-length alternative
+       # wins 1.14% per run and 4.2% on its first run; excess >= 2 never won). lin.csv = pipeline/lin_pool.py output.
+    LIN, seenL = [], set()
+    for r in csv.DictReader(open(pick("lin.csv", "santa2026-best-programs"))):
+        k = r["id"].split("@")[0]
+        if k not in P or len(B[k]) < 20 or r["program"] in seenL: continue
+        prog = json.loads(r["program"])
+        if len(prog) == len(B[k]) and prog != B[k] and replay(P[k], prog): LIN.append((k, prog)); seenL.add(r["program"])
+    print("lineage alternatives", len(LIN), flush=True)
+    if len(LIN) >= 8 * NSHARD:
+        ITEMS = LIN[SHARD::NSHARD]; TPER = 90.0
+        print("lineage mode", len(ITEMS), flush=True)
+except Exception as e:
+    print("no lin.csv", e, flush=True)
+
 def enc(pid, prog):
     p = P[pid]; st = json.loads(p["starting_values"]); T = json.loads(p["targets"])
     head = ["P", pid, str(len(st)), *map(str, st), str(len(T)), *map(str, T), p["value_limit"], p["registers"], str(len(prog))]
@@ -88,6 +104,9 @@ def write_out():
     with open(WORK / "submission.csv", "w", newline="") as f:
         w = csv.writer(f); w.writerow(["id", "program"])
         for pid in sorted(P): w.writerow([pid, json.dumps(B[pid], separators=(",", ":"))])
+    with open(WORK / "linv.csv", "w", newline="") as f:
+        w = csv.writer(f); w.writerow(["id", "program"])
+        for i, (pid, prog) in enumerate(LINV): w.writerow([f"{pid}@v{i}", json.dumps(prog, separators=(",", ":"))])
     with open(WORK / "cur.csv", "w", newline="") as f:
         w = csv.writer(f); w.writerow(["id", "program"])
         for pid in sorted(CUR): w.writerow([pid, json.dumps(CUR[pid], separators=(",", ":"))])
@@ -95,15 +114,18 @@ def write_out():
 write_out(); hist = []; rnd = 0; tper = TPER
 while True:
     remaining = BUDGET - (time.time() - T0)
-    est = len(mine) * tper / jobs
+    if ITEMS is not None: items = [(k, q) for k, q in ITEMS if len(q) == len(B[k])]   # lineage: alternatives still at excess 0
+    else: items = [(k, CUR[k]) for k in mine]
+    if not items: break
+    est = len(items) * tper / jobs
     if est * 1.12 + 300 > remaining:
-        tper = (remaining - 600) * jobs / len(mine) / 1.12
+        tper = (remaining - 600) * jobs / len(items) / 1.12
         if tper < 15: break
-        est = len(mine) * tper / jobs
-    random.shuffle(mine)
+        est = len(items) * tper / jobs
+    random.shuffle(items)
     d = WORK / f"r{rnd}"; d.mkdir(exist_ok=True); procs = []
     for s in range(jobs):
-        (d / f"in{s}.txt").write_text("".join(enc(k, CUR[k]) for k in mine[s::jobs]))
+        (d / f"in{s}.txt").write_text("".join(enc(k, q) for k, q in items[s::jobs]))
         cfg = CFG[(s + rnd) % len(CFG)]
         cmd = f"{exe} --time {tper:.1f} --seed {random.randrange(1, 10**9)} {cfg} < {d}/in{s}.txt > {d}/out{s}.txt 2> {d}/log{s}.txt"
         procs.append(subprocess.Popen(cmd, shell=True))
@@ -126,8 +148,9 @@ while True:
                 if len(prog) < len(B[pid]):
                     gain += len(B[pid]) - len(prog); imp += 1; B[pid] = prog; CUR[pid] = prog
                     print("improved", pid, len(prog), flush=True)
-                elif len(prog) == len(B[pid]) and pid in CUR:
-                    CUR[pid] = prog; var += 1
+                elif len(prog) == len(B[pid]):
+                    if ITEMS is not None: LINV.append((pid, prog))   # walked alternatives: next lineage generation
+                    if pid in CUR: CUR[pid] = prog; var += 1
             else: k += 1
     write_out()
     hist.append({"round": rnd, "tper": round(tper, 1), "improved": imp, "gain": gain, "variants": var, "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})

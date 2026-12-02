@@ -6,7 +6,7 @@ import csv, json, os, subprocess, random, time
 from pathlib import Path
 csv.field_size_limit(10**9)
 SHARD = 1
-NSHARD = 4
+NSHARD = 5
 T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 2.6 * 3600))
 TPER = 150.0
 CFG = ["--rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",

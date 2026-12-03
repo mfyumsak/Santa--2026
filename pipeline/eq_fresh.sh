@@ -25,7 +25,8 @@ import json, sys, glob, os
 f = glob.glob(os.path.join(sys.argv[1], '*.log'))
 print(round(max(e.get('time', 0) for e in json.load(open(f[0]))) / 60, 1) if f else 0)" $D/out)
   echo "$(date -u +%F) $(date -u +%H:%M) $M eqfresh" >> $LOG
-  cat $D/out/sav*.txt > $D/all.txt 2>/dev/null || true
+  # ağ diskinde aynı dizine cat yönlendirmesi boş dosya bıraktı (2026-12-03): önce yerel geçici dosyaya yaz
+  TMPA=$(mktemp); cat $D/out/sav*.txt > $TMPA 2>/dev/null || true; cp $TMPA $D/all.txt; rm -f $TMPA
   echo "EQFRESH GPU dk $M SAVING $(grep -c SAVING $D/all.txt) EQUAL $(grep -c EQUAL $D/all.txt)"
   cd $REPO/cone
   python3 eq_alts.py $PZ $D/base.csv $D/eq_alts.csv 3 $D/all.txt | tail -1

@@ -4,7 +4,10 @@
 # Amaç: herkese açık yeni programları saatler yerine dakikalar içinde almak (eşit skorda önce gönderen önde).
 # update.sh'nin tam taramasının yerini tutmaz; o 3 saatte bir sürer. Kullanım: WORK=dir bash fast_merge.sh
 set -e
-ROOT=/mnt/project-files/santa2026; W=${WORK:?}; mkdir -p $W; cd $W
+ROOT=/mnt/project-files/santa2026; W=${WORK:?}
+# tam birleştirme (update.sh/reseed.sh) çalışıyorsa çık: ikisi aynı anda submission_best.csv'ye yazmasın
+pgrep -f "pipeline/(update|reseed|eq_chain|cone_changed)\.sh" >/dev/null && { echo "FAST SKIP: başka bir birleştirme çalışıyor"; exit 0; }
+mkdir -p $W; cd $W
 while read kind ref; do
   [ -z "$ref" ] && continue; d=$(echo $ref | tr / _)
   case $kind in

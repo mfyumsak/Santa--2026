@@ -48,8 +48,9 @@ PY
 # taze GPU EQ alternatifleri: bekleyen tur bittiyse topla (eq_alts_fresh.csv), havuz kurulduktan sonra yenisini başlat
 bash $REPO/pipeline/eq_fresh.sh collect 2>&1 | tail -3 || true
 # 2026-12-02: daha önce yürünmüşler atlanır (lin_walked.txt); önce taze dış kaynaklar (herkese açık dosyalar, GPU EQ
-# alternatifleri), sonra kendi uç noktalarımız (bulmaca başına en fazla 3), en son eski havuzun yürünmemiş kalanları.
-{ MAXK=12 MAXV=3 WALKED=$ROOT/lin_walked.txt timeout 900 python3 -I $REPO/pipeline/lin_pool.py $ROOT/data/puzzles.csv $ROOT/submission_best.csv $W/lin_new.csv \
+# alternatifleri). Kendi uç noktalarımız (linv) 2026-12-03 itibarıyla alınmaz (MAXV=0): 4 turda ~12.000 yürüyüşte 1 kazanç.
+# Taze dış alternatif 40'tan azsa kerneller kendi sürekli yürüyüş durumlarına (cur.csv) döner; o mod günde ~1 buluyordu.
+{ MAXK=12 MAXV=${MAXV:-0} WALKED=$ROOT/lin_walked.txt timeout 900 python3 -I $REPO/pipeline/lin_pool.py $ROOT/data/puzzles.csv $ROOT/submission_best.csv $W/lin_new.csv \
     $(find $W -name "*.csv" -size +100k ! -name merged.csv ! -name opt.csv ! -name linv.csv ! -name lin_new.csv ! -name cur.csv) \
     $(ls $ROOT/eq_alts_fresh*.csv 2>/dev/null) \
     $(ls $W/own_santa2026-triwalk-private-*/linv.csv $ROOT/local_linv.csv 2>/dev/null) $ROOT/lin_pool.csv | tail -1 \

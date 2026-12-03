@@ -5,8 +5,8 @@
 # update.sh'nin tam taramasının yerini tutmaz; o 3 saatte bir sürer. Kullanım: WORK=dir bash fast_merge.sh
 set -e
 ROOT=/mnt/project-files/santa2026; W=${WORK:?}
-# tam birleştirme (update.sh/reseed.sh) çalışıyorsa çık: ikisi aynı anda submission_best.csv'ye yazmasın
-pgrep -f "pipeline/(update|reseed|eq_chain|cone_changed)\.sh" >/dev/null && { echo "FAST SKIP: başka bir birleştirme çalışıyor"; exit 0; }
+# tam birleştirme (update.sh) çalışıyorsa çık (eq_chain/cone yalnız son saniyelerinde yazar): ikisi aynı anda submission_best.csv'ye yazmasın
+pgrep -f "pipeline/update\.sh" >/dev/null && { echo "FAST SKIP: başka bir birleştirme çalışıyor"; exit 0; }
 mkdir -p $W; cd $W
 while read kind ref; do
   [ -z "$ref" ] && continue; d=$(echo $ref | tr / _)

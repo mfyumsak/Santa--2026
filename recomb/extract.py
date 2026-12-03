@@ -46,8 +46,11 @@ def work(line):
         x, y = reg[a], reg[b]
         r = {"+": x + y, "-": x - y, "*": x * y, "/": x // y if y else 0}[op]
         if op in "+*" and x > y: x, y = y, x
-        inc.add((op, x, y, r)); reg[d] = r; pos.setdefault(r, n)
-    for i, e in enumerate(edges): m.AddHint(take[i], 1 if e in inc and pos.get(e[3]) is not None else 0)
+        if r not in pos: inc.add((op, x, y, r))
+        reg[d] = r; pos.setdefault(r, n)
+    for i, e in enumerate(edges): m.AddHint(take[i], 1 if e in inc else 0)
+    for v in ns:
+        m.AddHint(use[v], 1 if v in pos else 0); m.AddHint(rank[v], pos[v] + 1 if v in pos else N)
     s = cp_model.CpSolver(); s.parameters.max_time_in_seconds = TL; s.parameters.num_workers = 1
     st_ = s.Solve(m)
     if st_ not in (cp_model.OPTIMAL, cp_model.FEASIBLE): return k, len(BEST[k]), None, None, None
@@ -59,6 +62,9 @@ def work(line):
     # '-' and '/': edge stores (op, x, y, r) with r = x op y already in operand order
     order = sorted(rec, key=lambda v: rk[v])
     got = fit(rec, order, st, tg, L, tries=8)
+    if not got and os.environ.get("DUMP"):
+        with open(os.environ["DUMP"], "a") as f:
+            f.write(json.dumps({"k": k, "cur": len(BEST[k]), "rec": {str(v): list(rec[v]) for v in rec}, "order": order}) + "\n")
     return k, len(BEST[k]), obj, (got[1] if got else None), opt
 
 if __name__ == "__main__":

@@ -1,0 +1,25 @@
+#!/bin/bash
+# Hızlı birleştirme (2026-12-03): yalnız son günlerde kazanç getiren herkese açık kaynakları ($ROOT/fast_sources.txt,
+# "k sahip/notebook" ya da "d sahip/dataset") indir, en iyi dosyayla birleştir, doğrula, daha iyiyse hemen gönder.
+# Amaç: herkese açık yeni programları saatler yerine dakikalar içinde almak (eşit skorda önce gönderen önde).
+# update.sh'nin tam taramasının yerini tutmaz; o 3 saatte bir sürer. Kullanım: WORK=dir bash fast_merge.sh
+set -e
+ROOT=/mnt/project-files/santa2026; W=${WORK:?}; mkdir -p $W; cd $W
+while read kind ref; do
+  [ -z "$ref" ] && continue; d=$(echo $ref | tr / _)
+  case $kind in
+    k) mkdir -p k_$d; timeout 120 kaggle kernels output $ref -p k_$d >/dev/null 2>&1 || true;;
+    d) mkdir -p d_$d; timeout 180 kaggle datasets download -d $ref -p d_$d --unzip >/dev/null 2>&1 || true;;
+  esac
+done < $ROOT/fast_sources.txt
+cd $ROOT
+python3 merge.py data/puzzles.csv $W/merged.csv submission_best.csv $(ls own_gains.csv local_found.csv 2>/dev/null) $(find $W -name "*.csv" -size +100k ! -name merged.csv) > $W/merge.log
+NEW=$(python3 validate.py data/puzzles.csv $W/merged.csv | tail -1 | sed 's/.*score=//')
+OLD=$(python3 validate.py data/puzzles.csv submission_best.csv | tail -1 | sed 's/.*score=//')
+echo "FAST old=$OLD new=$NEW"
+if [ "$NEW" -lt "$OLD" ] && [ $((OLD - NEW)) -gt 400 ]; then
+  echo "FAST HOLD: kazanç $((OLD - NEW)) > 400, gönderilmedi (kaynakları incele)"
+elif [ "$NEW" -lt "$OLD" ]; then
+  cp $W/merged.csv submission_best.csv
+  timeout 300 kaggle competitions submit -c santa-2026 -f submission_best.csv -m "fast merge ($NEW)" 2>&1 | tail -1
+fi

@@ -132,11 +132,15 @@ def bench():
     for W in sorted({112, jobs}):
         if W > len(pool): continue
         pr, wall = run_bench("mixed", W, pool[:W]); c = [x for x in pr[:112] if x is not None]
-        res["mixed"].append({"workers": W, "wall_s": wall, "total_prop_s": sum(x for x in pr if x is not None), "first112_mean_prop_s": round(sum(c) / max(1, len(c))),
+        res["mixed"].append({"workers": W, "wall_s": wall, "total_prop_s": sum(x for x in pr if x is not None), "first112_total_prop_s": sum(c),
+                             "extra_total_prop_s": sum(x for x in pr[112:] if x is not None), "first112_mean_prop_s": round(sum(c) / max(1, len(c))),
                              "per_puzzle": dict(zip(pool[:W], pr))})
         print("bench mixed", {k: v for k, v in res["mixed"][-1].items() if k != "per_puzzle"}, flush=True)
     if len(res["mixed"]) == 2:   # aynı 112 bulmacadaki süreç başı yavaşlamayla tahmini toplam hız oranı (jobs / 112)
         a, b = res["mixed"]; res["mixed_ratio_est"] = round(b["workers"] * b["first112_mean_prop_s"] / max(1, a["workers"] * a["first112_mean_prop_s"]), 3)
+        # furkan 12-04: yan yana oku: tüm kuyruğun toplamı ve ortak 112 bulmacanın toplam hızı (ek 110 işçi devreye girince ne değişti)
+        res["mixed_summary"] = {"total_at_112": a["total_prop_s"], "total_at_jobs": b["total_prop_s"], "common112_at_112": a["first112_total_prop_s"],
+                                "common112_at_jobs": b["first112_total_prop_s"], "extra_procs_at_jobs": b["extra_total_prop_s"]}
     (WORK / "bench.json").write_text(json.dumps(res, indent=1))
 try: bench()
 except Exception as e: print("bench failed", e, flush=True)
@@ -172,7 +176,7 @@ def values(pid, prog):
         reg[d] = v; out.add(v)
     return out
 def vs_hash(vs): return hashlib.md5(",".join(map(str, sorted(vs))).encode()).hexdigest()[:12]   # pipeline/lin_plus1.py ile aynı
-SEEN = {k: set() for k in P}   # arşivde görülmüş eşit uzunlukta değer kümeleri (vs_seen.txt) + bu oturumun girdileri
+SEEN = {k: set() for k in P}   # oturum başı referansı (sabit): arşivde görülmüş eşit uzunlukta değer kümeleri (vs_seen.txt) + girdiler
 try:
     for line in open(pick("vs_seen.txt", "santa2026-best-programs")):
         t = line.split()
@@ -190,6 +194,7 @@ ST = {}    # (pid, grup) -> {"items", "steps", "min", "eq", "newvs"}
 def acc(pid, g): return ST.setdefault((pid, g), {"items": 0, "steps": 0, "min": None, "eq": 0, "newvs": 0})
 ORIG = {k: "A" for k in P}   # CUR'un (A'nın yürüyüş durumunun) hangi gruptan geldiği: L/B kısaltmasından devam eden A işinin kazancı L/B'ye yazılır
 CRED = {}  # (pid, grup) -> bu grubun soyundan bulunan en kısa uzunluk
+FOUND = {}  # (pid, değer kümesi hash) -> {"len", "groups": bulan gruplar, bulma sırasıyla}; yalnız oturum başı arşivde olmayanlar
 EV = open(WORK / "events.jsonl", "a")
 SETS = {"all": set(P), "A": MINE, "A&L": MINE & set(SL), "A&B": MINE & set(SB), "A&L&B": MINE & set(SL) & set(SB)}
 
@@ -211,6 +216,10 @@ def abstats():
         # skora katkı: A soyunun tek başına ulaştığı en iyi vs. hepsinin birleşimi (bulmaca başına)
         a_alone = sum(min([I0[k]] + [CRED[(k, g)] for g in ("A", "H") if (k, g) in CRED]) for k in S)
         merged = sum(min(len(B[k]), I0[k]) for k in S)
+        fs = [set(v["groups"]) for (k, _), v in FOUND.items() if k in S]
+        row["new_sets"] = {"total": len(fs), "found_by_A": sum(1 for g in fs if g & {"A", "H"}), "found_by_L": sum(1 for g in fs if "L" in g),
+                           "found_by_B": sum(1 for g in fs if "B" in g), "LB_not_A": sum(1 for g in fs if g & {"L", "B"} and not g & {"A", "H"}),
+                           "only_L": sum(1 for g in fs if g == {"L"}), "only_B": sum(1 for g in fs if g == {"B"}), "A_not_LB": sum(1 for g in fs if g <= {"A", "H"})}
         row["score"] = {"I0": sum(I0[k] for k in S), "A_alone": a_alone, "merged": merged, "LB_unique_gain": a_alone - merged,
                         "gain_by_lineage": {g: sum(I0[k] - CRED[(k, g)] for k in S if (k, g) in CRED and CRED[(k, g)] < I0[k]) for g in GR}}
         out["sets"][n] = row
@@ -218,6 +227,9 @@ def abstats():
     with open(WORK / "abpuz.csv", "w", newline="") as f:   # oturumlar arası birleştirme için ham tablo
         w = csv.writer(f); w.writerow(["id", "I0", "final", "group", "items", "steps", "min", "eq", "newvs", "lineage_min"])
         for (k, g), x in sorted(ST.items()): w.writerow([k, I0[k], len(B[k]), g, x["items"], x["steps"], x["min"], x["eq"], x["newvs"], CRED.get((k, g))])
+    with open(WORK / "found_sets.csv", "w", newline="") as f:   # oturumlar arası: hangi yeni küme hangi gruplarca bulundu
+        w = csv.writer(f); w.writerow(["id", "vs", "len", "groups"])
+        for (k, vh), v in sorted(FOUND.items()): w.writerow([k, vh, v["len"], "".join(v["groups"])])
     return out
 
 write_out(); hist = []; rnd = 0; tper = TPER
@@ -272,9 +284,13 @@ while True:
                 x = acc(pid, grp); x["min"] = n if x["min"] is None else min(x["min"], n)
                 lin = ORIG[pid] if grp in ("A", "H") else grp
                 CRED[(pid, lin)] = min(CRED.get((pid, lin), n), n)
-                vh = vs_hash(values(pid, prog)); new = len(prog) <= len(B[pid]) and vh not in SEEN[pid]   # arşive ilk kez giren eşit (ya da kısa) değer kümesi
-                if new: SEEN[pid].add(vh); x["newvs"] += 1; nvr[grp] += 1
-                EV.write(json.dumps({"r": rnd, "id": pid, "g": grp, "i": idx, "start": int(t[2]), "len": n, "I0": I0[pid], "best": len(B[pid]), "lineage": lin, "new_vs": new}) + "\n")
+                # oturum başı arşivde olmayan eşit (ya da kısa) değer kümesi. Sıra bağımsız (furkan 12-04): aynı yeni kümeyi bulan HER grup
+                # bir kez sayılır; hangi grupların bulduğu FOUND'da tutulur (L/B'nin bulup A'nın bulamadığı kümeler abstats'ta).
+                vh = vs_hash(values(pid, prog)); new = len(prog) <= len(B[pid]) and vh not in SEEN[pid]
+                if new:
+                    fg = FOUND.setdefault((pid, vh), {"len": n, "groups": []})
+                    if grp not in fg["groups"]: fg["groups"].append(grp); x["newvs"] += 1; nvr[grp] += 1
+                EV.write(json.dumps({"r": rnd, "id": pid, "g": grp, "i": idx, "start": int(t[2]), "len": n, "I0": I0[pid], "best": len(B[pid]), "lineage": lin, "vs": vh, "new_vs": new}) + "\n")
                 if len(prog) < len(B[pid]):
                     gg[grp] += len(B[pid]) - len(prog)
                     gain += len(B[pid]) - len(prog); imp += 1; B[pid] = prog; CUR[pid] = prog; ORIG[pid] = lin

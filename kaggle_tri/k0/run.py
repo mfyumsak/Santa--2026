@@ -127,7 +127,7 @@ while True:
     for s in range(jobs):
         (d / f"in{s}.txt").write_text("".join(enc(k, q) for k, q in items[s::jobs]))
         cfg = CFG[(s + rnd) % len(CFG)]
-        cmd = f"{exe} --time {tper:.1f} --seed {random.randrange(1, 10**9)} {cfg} < {d}/in{s}.txt > {d}/out{s}.txt 2> {d}/log{s}.txt"
+        cmd = f"{exe} --time {tper:.1f} --seed {random.randrange(1, 10**9)} --verbose {cfg} < {d}/in{s}.txt > {d}/out{s}.txt 2> {d}/log{s}.txt"
         procs.append(subprocess.Popen(cmd, shell=True))
     deadline = time.time() + est * 1.4 + 120
     for pr in procs:

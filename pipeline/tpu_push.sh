@@ -12,4 +12,12 @@ N=$(awk -v w="$WK" '$1>=w && $3=="push"' $ROOT/tpu_log.txt 2>/dev/null | wc -l)
 L=$(tail -1 $ROOT/tpu_log.txt 2>/dev/null | awk '{print $1" "$2}')
 [ -n "$L" ] && [ $(( $(date -u +%s) - $(date -u -d "$L" +%s) )) -lt 72000 ] && { echo "TPU SKIP: son itme $L UTC"; exit 0; }
 o=$(timeout 180 kaggle kernels push -p $REPO/kaggle_tri/ktpu --accelerator TpuV5E8 -t 30600 2>&1 | tail -1); echo "$o"
-case "$o" in *successfully*) echo "$(date -u +'%F %H:%M') push" >> $ROOT/tpu_log.txt; echo "TPU PUSHED";; *) echo "TPU FAIL: push";; esac
+case "$o" in *successfully*) echo "$(date -u +'%F %H:%M') push" >> $ROOT/tpu_log.txt; echo "TPU PUSHED"
+  # bu oturuma verilen B başlangıçları bir daha verilmesin
+  [ -f $REPO/kaggle_tri/ds/lin1.csv ] && python3 -I -c "
+import csv, json, hashlib, sys
+csv.field_size_limit(1 << 30)
+with open(sys.argv[2], 'a') as f:
+    for r in csv.DictReader(open(sys.argv[1])): f.write(hashlib.md5(json.dumps(json.loads(r['program']), separators=(',', ':')).encode()).hexdigest()[:16] + chr(10))
+" $REPO/kaggle_tri/ds/lin1.csv $ROOT/lin1_walked.txt;;
+  *) echo "TPU FAIL: push";; esac

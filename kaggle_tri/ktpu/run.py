@@ -9,7 +9,7 @@ csv.field_size_limit(10**9)
 SHARD = 0
 NSHARD = 1
 T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 8.3 * 3600))
-TPER = 300.0
+TPER = 240.0
 CFG = ["--rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 2 --T 0.2 --rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 1 --T 0.2 --rb 0.85 --deep 0.4",
@@ -86,7 +86,7 @@ try:   # walking state saved by the previous run (cur.csv), used only if it is v
 except Exception as e:
     print("no cur.csv", e, flush=True)
 
-ITEMS = None; LINV = []
+ITEMS = None; LINV = []; PLUS1 = []
 try:   # 2026-12-02 lineage runs (suyongan notes, 125,303: restarting the walk from a stored equal-length alternative
        # wins 1.14% per run and 4.2% on its first run; excess >= 2 never won). lin.csv = pipeline/lin_pool.py output.
     LIN, seenL = [], set()
@@ -102,9 +102,20 @@ try:   # 2026-12-02 lineage runs (suyongan notes, 125,303: restarting the walk f
 except Exception as e:
     print("no lin.csv", e, flush=True)
 
-def enc(pid, prog):
+try:   # 2026-12-04 A/B (furkan): B = en iyiden 1 komut uzun, ara değer kümesi en farklı başlangıçlar (pipeline/lin_plus1.py)
+    seen1 = set()
+    for r in csv.DictReader(open(pick("lin1.csv", "santa2026-best-programs"))):
+        k = r["id"].split("@")[0]
+        if k not in P or len(B[k]) < 20 or r["program"] in seen1: continue
+        prog = json.loads(r["program"])
+        if len(prog) == len(B[k]) + 1 and replay(P[k], prog): PLUS1.append((k, prog)); seen1.add(r["program"])
+    print("plus1 (B) starts", len(PLUS1), flush=True)
+except Exception as e:
+    print("no lin1.csv", e, flush=True)
+
+def enc(pid, prog, g="A"):
     p = P[pid]; st = json.loads(p["starting_values"]); T = json.loads(p["targets"])
-    head = ["P", pid, str(len(st)), *map(str, st), str(len(T)), *map(str, T), p["value_limit"], p["registers"], str(len(prog))]
+    head = ["P", f"{pid}#{g}", str(len(st)), *map(str, st), str(len(T)), *map(str, T), p["value_limit"], p["registers"], str(len(prog))]
     return " ".join(head) + "\n" + "".join(f"{o} {i} {j} {d}\n" for o, i, j, d in prog)
 
 def write_out():
@@ -118,11 +129,34 @@ def write_out():
         w = csv.writer(f); w.writerow(["id", "program"])
         for pid in sorted(CUR): w.writerow([pid, json.dumps(CUR[pid], separators=(",", ":"))])
 
+def bench():
+    """Ölçekleme ölçümü (furkan 2026-12-04): aynı bulmaca, aynı süre, W süreç; süreç başı ve toplam prop/s."""
+    k0 = min((k for k in mine if len(B[k]) >= 100), key=lambda k: abs(len(B[k]) - 150), default=mine[0])
+    res = []
+    for W in sorted({1, 28, 56, 112, jobs}):
+        d = WORK / f"bench{W}"; d.mkdir(exist_ok=True); (d / "in.txt").write_text(enc(k0, B[k0], "Z"))
+        t = time.time()
+        procs = [subprocess.Popen(f"{exe} --time 40 --seed {s + 1} --verbose {CFG[0]} < {d}/in.txt > {d}/out{s}.txt 2> {d}/log{s}.txt", shell=True) for s in range(W)]
+        for pr in procs: pr.wait()
+        props = []
+        for s in range(W):
+            for line in open(d / f"log{s}.txt"):
+                if "prop/s" in line:
+                    try: props.append(int(line.split("prop/s")[1].split()[0]))
+                    except Exception: pass
+        res.append({"puzzle": k0, "workers": W, "wall_s": round(time.time() - t, 1), "per_proc_prop_s": round(sum(props) / max(1, len(props))), "total_prop_s": sum(props), "n": len(props)})
+        print("bench", res[-1], flush=True)
+        for f in d.glob("out*.txt"): f.unlink()
+    (WORK / "bench.json").write_text(json.dumps(res, indent=1))
+try: bench()
+except Exception as e: print("bench failed", e, flush=True)
+
 write_out(); hist = []; rnd = 0; tper = TPER
 while True:
     remaining = BUDGET - (time.time() - T0)
-    items = [(k, CUR[k]) for k in mine]
-    if ITEMS is not None: items += [(k, q) for k, q in ITEMS if len(q) == len(B[k])]   # lineage: alternatives still at excess 0
+    items = [(k, CUR[k], "A") for k in mine]
+    if ITEMS is not None: items += [(k, q, "L") for k, q in ITEMS if len(q) == len(B[k])]   # lineage: alternatives still at excess 0
+    items += [(k, q, "B") for k, q in PLUS1 if len(q) == len(B[k]) + 1]                    # B: excess-1 diverse starts
     if not items: break
     est = len(items) * tper / jobs
     if est * 1.12 + 300 > remaining:
@@ -132,35 +166,37 @@ while True:
     random.shuffle(items)
     d = WORK / f"r{rnd}"; d.mkdir(exist_ok=True); procs = []
     for s in range(jobs):
-        (d / f"in{s}.txt").write_text("".join(enc(k, q) for k, q in items[s::jobs]))
+        (d / f"in{s}.txt").write_text("".join(enc(k, q, g) for k, q, g in items[s::jobs]))
         cfg = CFG[(s + rnd) % len(CFG)]
-        cmd = f"{exe} --time {tper:.1f} --seed {random.randrange(1, 10**9)} {cfg} < {d}/in{s}.txt > {d}/out{s}.txt 2> {d}/log{s}.txt"
+        cmd = f"{exe} --time {tper:.1f} --seed {random.randrange(1, 10**9)} --verbose {cfg} < {d}/in{s}.txt > {d}/out{s}.txt 2> {d}/log{s}.txt"
         procs.append(subprocess.Popen(cmd, shell=True))
     deadline = time.time() + est * 1.4 + 120
     for pr in procs:
         try: pr.wait(timeout=max(1, deadline - time.time()))
         except subprocess.TimeoutExpired: pr.kill()
-    gain = imp = var = 0
+    gain = imp = var = 0; gg = {"A": 0, "L": 0, "B": 0}; ge = {"A": 0, "L": 0, "B": 0}
     for s in range(jobs):
         L = (d / f"out{s}.txt").read_text().split("\n"); k = 0
         while k < len(L):
             t = L[k].split()
-            if len(t) == 4 and t[0] in ("R", "V") and t[1] in P:
-                pid, n = t[1], int(t[3])
+            if len(t) == 4 and t[0] in ("R", "V") and t[1].split("#")[0] in P:
+                pid, _, grp = t[1].partition("#"); n = int(t[3])
                 if k + 1 + n > len(L): break
                 try: prog = [[o, int(i), int(j), int(dd)] for o, i, j, dd in (L[k + 1 + q].split() for q in range(n))]
                 except ValueError: prog = None
                 k += n + 1
                 if not prog or not replay(P[pid], prog): continue
                 if len(prog) < len(B[pid]):
+                    gg[grp] = gg.get(grp, 0) + len(B[pid]) - len(prog)
                     gain += len(B[pid]) - len(prog); imp += 1; B[pid] = prog; CUR[pid] = prog
-                    print("improved", pid, len(prog), flush=True)
+                    print("improved", pid, len(prog), "group", grp, flush=True)
                 elif len(prog) == len(B[pid]):
-                    if ITEMS is not None: LINV.append((pid, prog))   # walked alternatives: next lineage generation
-                    if pid in CUR: CUR[pid] = prog; var += 1
+                    ge[grp] = ge.get(grp, 0) + 1
+                    if grp in ("L", "B"): LINV.append((pid, prog))   # walked alternatives: next lineage generation
+                    elif pid in CUR: CUR[pid] = prog; var += 1
             else: k += 1
     write_out()
-    hist.append({"round": rnd, "tper": round(tper, 1), "improved": imp, "gain": gain, "variants": var, "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})
+    hist.append({"round": rnd, "tper": round(tper, 1), "improved": imp, "gain": gain, "variants": var, "gain_by_group": gg, "equal_by_group": ge, "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})
     (WORK / "history.json").write_text(json.dumps(hist, indent=1))
     print(hist[-1], flush=True)
     for f in d.glob("in*.txt"): f.unlink()

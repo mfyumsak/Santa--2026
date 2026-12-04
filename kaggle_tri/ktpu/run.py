@@ -1,9 +1,10 @@
-"""TPU v5e-8 VM sürümü (224 vCPU, 2026-12-04 ölçümü): tüm bulmacalar tek kernelde, hot24 modu kapalı,
-soy alternatifleri bulmaca yürüyüşlerine EKLENİR. Santa 2026: goodpjw2008'in açık kaynak (Apache-2.0) triwalk motoru (değer kümesi üzerinde tavlama,
-goodpjw2008/santa-2026-dag-lns-programs) bizim en iyi programlarımız üzerinde, turlar halinde.
-SHARD/NSHARD: bu kernelin aldığı bulmaca dilimi. Eşit uzunlukta farklı son durumlar (V) sonraki turda
-yürüyüşe oradan devam etmek için tutulur. Çıktı: submission.csv (yalnız doğrulanmış kısalmalar), history.json."""
-import csv, json, os, subprocess, random, time
+"""TPU v5e-8 VM sürümü (224 vCPU, 2026-12-04 ölçümü): tüm bulmacalar tek kernelde. Santa 2026: goodpjw2008'in açık kaynak (Apache-2.0)
+triwalk motoru (değer kümesi üzerinde tavlama, goodpjw2008/santa-2026-dag-lns-programs) bizim programlarımız üzerinde, turlar halinde.
+Oturum başında ölçüm (bench.json): sabit bulmacada 1..222 işçi ve 112/222 işçi karışık bulmaca (Kaggle hız çarpanı için).
+A/L/B deneyi (furkan, 2026-12-04): A = en iyiden yeni tohumlar, L = eşit uzunlukta en farklı alternatifler, B = 1 uzun en farklı programlar;
+turda bulmaca başına her gruba bir iş. Çıktı: submission.csv (yalnız doğrulanmış kısalmalar), history.json, abstats.json (ortak kümelerde
+grup başına adım, I0'a göre kazanç, yeni değer kümesi / 1e9 adım, L+B'nin A'ya eklediği benzersiz kazanç), abpuz.csv, events.jsonl, linv.csv, cur.csv."""
+import csv, json, os, subprocess, random, time, hashlib
 from pathlib import Path
 csv.field_size_limit(10**9)
 SHARD = 0
@@ -64,7 +65,6 @@ try:
     HOT = set(open(pick("hot.txt", "santa2026-best-programs")).read().split())
 except Exception:
     HOT = set()
-mine += [k for k in mine if k in HOT]   # programs that changed recently get a second slot per round
 try:   # 2026-11-30: whole-set rounds gave ~0 (2 in 10.6 h x 4 kernels) while hot puzzles gave 2 in 2.4 h on one kernel:
     H24 = [k for k in sorted(P) if k in set(open(pick("hot24.txt", "santa2026-best-programs")).read().split()) and len(B[k]) >= 20]
     if False and len(H24) >= 2 * NSHARD:   # TPU: tüm bulmacalar
@@ -86,33 +86,6 @@ try:   # walking state saved by the previous run (cur.csv), used only if it is v
 except Exception as e:
     print("no cur.csv", e, flush=True)
 
-ITEMS = None; LINV = []; PLUS1 = []
-try:   # 2026-12-02 lineage runs (suyongan notes, 125,303: restarting the walk from a stored equal-length alternative
-       # wins 1.14% per run and 4.2% on its first run; excess >= 2 never won). lin.csv = pipeline/lin_pool.py output.
-    LIN, seenL = [], set()
-    for r in csv.DictReader(open(pick("lin.csv", "santa2026-best-programs"))):
-        k = r["id"].split("@")[0]
-        if k not in P or len(B[k]) < 20 or r["program"] in seenL: continue
-        prog = json.loads(r["program"])
-        if len(prog) == len(B[k]) and prog != B[k] and replay(P[k], prog): LIN.append((k, prog)); seenL.add(r["program"])
-    print("lineage alternatives", len(LIN), flush=True)
-    if LIN:
-        ITEMS = LIN
-        print("lineage items added", len(ITEMS), flush=True)
-except Exception as e:
-    print("no lin.csv", e, flush=True)
-
-try:   # 2026-12-04 A/B (furkan): B = en iyiden 1 komut uzun, ara değer kümesi en farklı başlangıçlar (pipeline/lin_plus1.py)
-    seen1 = set()
-    for r in csv.DictReader(open(pick("lin1.csv", "santa2026-best-programs"))):
-        k = r["id"].split("@")[0]
-        if k not in P or len(B[k]) < 20 or r["program"] in seen1: continue
-        prog = json.loads(r["program"])
-        if len(prog) == len(B[k]) + 1 and replay(P[k], prog): PLUS1.append((k, prog)); seen1.add(r["program"])
-    print("plus1 (B) starts", len(PLUS1), flush=True)
-except Exception as e:
-    print("no lin1.csv", e, flush=True)
-
 def enc(pid, prog, g="A"):
     p = P[pid]; st = json.loads(p["starting_values"]); T = json.loads(p["targets"])
     head = ["P", f"{pid}#{g}", str(len(st)), *map(str, st), str(len(T)), *map(str, T), p["value_limit"], p["registers"], str(len(prog))]
@@ -129,34 +102,135 @@ def write_out():
         w = csv.writer(f); w.writerow(["id", "program"])
         for pid in sorted(CUR): w.writerow([pid, json.dumps(CUR[pid], separators=(",", ":"))])
 
+BENCH_PID = "scored_0242"   # sabit ölçüm bulmacası (150 komut, 2026-12-04); 5 CPU kerneli de aynısını ölçer -> Kaggle hız çarpanı
+def run_bench(tag, W, inputs):
+    """W süreç, 40 sn; süreç s, inputs[s] bulmacasını işler. Süreç başı prop/s (triwalk öneri adımı/sn) listesi döner."""
+    d = WORK / f"bench_{tag}{W}"; d.mkdir(exist_ok=True)
+    for s in range(W): (d / f"in{s}.txt").write_text(enc(inputs[s], B[inputs[s]], "Z0"))
+    t = time.time()
+    procs = [subprocess.Popen(f"{exe} --time 40 --seed {s + 1} --verbose {CFG[0]} < {d}/in{s}.txt > {d}/out{s}.txt 2> {d}/log{s}.txt", shell=True) for s in range(W)]
+    for pr in procs: pr.wait()
+    props = []
+    for s in range(W):
+        v = None
+        for line in open(d / f"log{s}.txt"):
+            if "prop/s" in line:
+                try: v = int(line.split("prop/s")[1].split()[0])
+                except Exception: pass
+        props.append(v)
+    for f in d.glob("out*.txt"): f.unlink()
+    return props, round(time.time() - t, 1)
 def bench():
-    """Ölçekleme ölçümü (furkan 2026-12-04): aynı bulmaca, aynı süre, W süreç; süreç başı ve toplam prop/s."""
-    k0 = min((k for k in mine if len(B[k]) >= 100), key=lambda k: abs(len(B[k]) - 150), default=mine[0])
-    res = []
+    """Ölçekleme ölçümü (furkan 2026-12-04). 1) aynı bulmaca, W = 1/28/56/112/jobs: toplam ve süreç başı prop/s.
+    2) gerçek kuyruğa benzer karışım: W = 112 ve jobs, her süreç farklı bulmaca; ilk 112 bulmaca iki koşuda ortak."""
+    res = {"same": [], "mixed": []}
     for W in sorted({1, 28, 56, 112, jobs}):
-        d = WORK / f"bench{W}"; d.mkdir(exist_ok=True); (d / "in.txt").write_text(enc(k0, B[k0], "Z"))
-        t = time.time()
-        procs = [subprocess.Popen(f"{exe} --time 40 --seed {s + 1} --verbose {CFG[0]} < {d}/in.txt > {d}/out{s}.txt 2> {d}/log{s}.txt", shell=True) for s in range(W)]
-        for pr in procs: pr.wait()
-        props = []
-        for s in range(W):
-            for line in open(d / f"log{s}.txt"):
-                if "prop/s" in line:
-                    try: props.append(int(line.split("prop/s")[1].split()[0]))
-                    except Exception: pass
-        res.append({"puzzle": k0, "workers": W, "wall_s": round(time.time() - t, 1), "per_proc_prop_s": round(sum(props) / max(1, len(props))), "total_prop_s": sum(props), "n": len(props)})
-        print("bench", res[-1], flush=True)
-        for f in d.glob("out*.txt"): f.unlink()
+        pr, wall = run_bench("same", W, [BENCH_PID] * W); ok = [x for x in pr if x is not None]
+        res["same"].append({"puzzle": BENCH_PID, "len": len(B[BENCH_PID]), "workers": W, "wall_s": wall, "per_proc_prop_s": round(sum(ok) / max(1, len(ok))), "total_prop_s": sum(ok), "n": len(ok)})
+        print("bench same", res["same"][-1], flush=True)
+    pool = sorted(k for k in mine if len(B[k]) >= 40); random.Random(7).shuffle(pool)
+    for W in sorted({112, jobs}):
+        if W > len(pool): continue
+        pr, wall = run_bench("mixed", W, pool[:W]); c = [x for x in pr[:112] if x is not None]
+        res["mixed"].append({"workers": W, "wall_s": wall, "total_prop_s": sum(x for x in pr if x is not None), "first112_mean_prop_s": round(sum(c) / max(1, len(c))),
+                             "per_puzzle": dict(zip(pool[:W], pr))})
+        print("bench mixed", {k: v for k, v in res["mixed"][-1].items() if k != "per_puzzle"}, flush=True)
+    if len(res["mixed"]) == 2:   # aynı 112 bulmacadaki süreç başı yavaşlamayla tahmini toplam hız oranı (jobs / 112)
+        a, b = res["mixed"]; res["mixed_ratio_est"] = round(b["workers"] * b["first112_mean_prop_s"] / max(1, a["workers"] * a["first112_mean_prop_s"]), 3)
     (WORK / "bench.json").write_text(json.dumps(res, indent=1))
 try: bench()
 except Exception as e: print("bench failed", e, flush=True)
 
+LINV = []
+# 2026-12-04 A/L/B deneyi (furkan). Her bulmacada ortak başlangıç uzunluğu I0 = oturum başındaki en iyi uzunluk.
+#  A: en iyi programdan (yürüyüş durumu CUR) yeni tohumlarla.   L: aynı uzunlukta, ara değer kümesi en farklı alternatifler (lin0.csv).
+#  B: 1 komut uzun, ara değer kümesi en farklı programlar (lin1.csv).   H: hot.txt bulmacalarına A'nın ikinci yuvası (karşılaştırmaya girmez).
+# Eşit bütçe: her turda bulmaca başına A 1 iş, L 1 iş (adaylar arasında sırayla), B 1 iş; süre ve ayar karışımı aynı.
+I0 = {k: len(B[k]) for k in P}
+def load_starts(name, ex):
+    out, seen = {}, set()
+    for nm in name:
+        try:
+            for r in csv.DictReader(open(pick(nm, "santa2026-best-programs"))):
+                k = r["id"].split("@")[0]
+                if k not in P or k not in MINE or r["program"] in seen: continue
+                prog = json.loads(r["program"])
+                if len(prog) == len(B[k]) + ex and prog != B[k] and replay(P[k], prog): out.setdefault(k, []).append(prog); seen.add(r["program"])
+        except Exception as e:
+            print("no", nm, e, flush=True)
+    return out
+MINE = set(mine)
+SL = load_starts(["lin0.csv", "lin.csv"], 0)   # lin.csv: CPU soy havuzunun taze dış alternatifleri (varsa)
+SB = load_starts(["lin1.csv"], 1)
+print("L starts", sum(map(len, SL.values())), "puzzles", len(SL), "| B starts", sum(map(len, SB.values())), "puzzles", len(SB), flush=True)
+
+def values(pid, prog):
+    p = P[pid]; st = json.loads(p["starting_values"]); reg = list(st) + [None] * (int(p["registers"]) - len(st)); out = set()
+    for op, a, b, d in prog:
+        x, y = reg[a], reg[b]
+        v = x + y if op == "+" else x - y if op == "-" else x * y if op == "*" else x // y
+        reg[d] = v; out.add(v)
+    return out
+def vs_hash(vs): return hashlib.md5(",".join(map(str, sorted(vs))).encode()).hexdigest()[:12]   # pipeline/lin_plus1.py ile aynı
+SEEN = {k: set() for k in P}   # arşivde görülmüş eşit uzunlukta değer kümeleri (vs_seen.txt) + bu oturumun girdileri
+try:
+    for line in open(pick("vs_seen.txt", "santa2026-best-programs")):
+        t = line.split()
+        if len(t) == 2 and t[0] in SEEN: SEEN[t[0]].add(t[1])
+except Exception as e:
+    print("no vs_seen.txt", e, flush=True)
+for k in P: SEEN[k].add(vs_hash(values(k, B[k])))
+for k in CUR: SEEN[k].add(vs_hash(values(k, CUR[k])))
+for k, qs in SL.items():
+    for q in qs: SEEN[k].add(vs_hash(values(k, q)))
+print("seen value sets", sum(map(len, SEEN.values())), flush=True)
+
+GR = ("A", "L", "B", "H")
+ST = {}    # (pid, grup) -> {"items", "steps", "min", "eq", "newvs"}
+def acc(pid, g): return ST.setdefault((pid, g), {"items": 0, "steps": 0, "min": None, "eq": 0, "newvs": 0})
+ORIG = {k: "A" for k in P}   # CUR'un (A'nın yürüyüş durumunun) hangi gruptan geldiği: L/B kısaltmasından devam eden A işinin kazancı L/B'ye yazılır
+CRED = {}  # (pid, grup) -> bu grubun soyundan bulunan en kısa uzunluk
+EV = open(WORK / "events.jsonl", "a")
+SETS = {"all": set(P), "A": MINE, "A&L": MINE & set(SL), "A&B": MINE & set(SB), "A&L&B": MINE & set(SL) & set(SB)}
+
+def abstats():
+    out = {"I0_total": sum(I0[k] for k in P), "total": total(), "set_sizes": {n: len(s) for n, s in SETS.items()}, "sets": {}}
+    for n, S in SETS.items():
+        row = {}
+        for g in GR:
+            it = sp = gi = gp = eq0 = nv = 0
+            for k in S:
+                x = ST.get((k, g))
+                if not x: continue
+                it += x["items"]; sp += x["steps"]; nv += x["newvs"]
+                if x["min"] is not None:
+                    if x["min"] < I0[k]: gi += I0[k] - x["min"]; gp += 1
+                    if x["min"] <= I0[k]: eq0 += 1
+            row[g] = {"items": it, "steps_G": round(sp / 1e9, 2), "gain_vs_I0": gi, "gain_puzzles": gp, "reached_I0_puzzles": eq0, "new_value_sets": nv,
+                      "new_vs_per_1e9_steps": round(nv / (sp / 1e9), 2) if sp else None}
+        # skora katkı: A soyunun tek başına ulaştığı en iyi vs. hepsinin birleşimi (bulmaca başına)
+        a_alone = sum(min([I0[k]] + [CRED[(k, g)] for g in ("A", "H") if (k, g) in CRED]) for k in S)
+        merged = sum(min(len(B[k]), I0[k]) for k in S)
+        row["score"] = {"I0": sum(I0[k] for k in S), "A_alone": a_alone, "merged": merged, "LB_unique_gain": a_alone - merged,
+                        "gain_by_lineage": {g: sum(I0[k] - CRED[(k, g)] for k in S if (k, g) in CRED and CRED[(k, g)] < I0[k]) for g in GR}}
+        out["sets"][n] = row
+    (WORK / "abstats.json").write_text(json.dumps(out, indent=1))
+    with open(WORK / "abpuz.csv", "w", newline="") as f:   # oturumlar arası birleştirme için ham tablo
+        w = csv.writer(f); w.writerow(["id", "I0", "final", "group", "items", "steps", "min", "eq", "newvs", "lineage_min"])
+        for (k, g), x in sorted(ST.items()): w.writerow([k, I0[k], len(B[k]), g, x["items"], x["steps"], x["min"], x["eq"], x["newvs"], CRED.get((k, g))])
+    return out
+
 write_out(); hist = []; rnd = 0; tper = TPER
 while True:
     remaining = BUDGET - (time.time() - T0)
-    items = [(k, CUR[k], "A") for k in mine]
-    if ITEMS is not None: items += [(k, q, "L") for k, q in ITEMS if len(q) == len(B[k])]   # lineage: alternatives still at excess 0
-    items += [(k, q, "B") for k, q in PLUS1 if len(q) == len(B[k]) + 1]                    # B: excess-1 diverse starts
+    items = [(k, CUR[k], "A", 0) for k in mine if len(CUR[k]) == len(B[k])]
+    items += [(k, CUR[k], "H", 0) for k in sorted(MINE & HOT)]
+    for k, qs in SL.items():   # L: hâlâ en iyiyle aynı uzunluktaki adaylar, turda bir tane (sırayla)
+        act = [i for i, q in enumerate(qs) if len(q) == len(B[k])]
+        if act: i = act[rnd % len(act)]; items.append((k, qs[i], "L", i))
+    for k, qs in SB.items():   # B: en iyiden en fazla 1 uzun adaylar, turda bir tane (sırayla)
+        act = [i for i, q in enumerate(qs) if len(q) <= len(B[k]) + 1]
+        if act: i = act[rnd % len(act)]; items.append((k, qs[i], "B", i))
     if not items: break
     est = len(items) * tper / jobs
     if est * 1.12 + 300 > remaining:
@@ -166,7 +240,7 @@ while True:
     random.shuffle(items)
     d = WORK / f"r{rnd}"; d.mkdir(exist_ok=True); procs = []
     for s in range(jobs):
-        (d / f"in{s}.txt").write_text("".join(enc(k, q, g) for k, q, g in items[s::jobs]))
+        (d / f"in{s}.txt").write_text("".join(enc(k, q, f"{g}{i}") for k, q, g, i in items[s::jobs]))
         cfg = CFG[(s + rnd) % len(CFG)]
         cmd = f"{exe} --time {tper:.1f} --seed {random.randrange(1, 10**9)} --verbose {cfg} < {d}/in{s}.txt > {d}/out{s}.txt 2> {d}/log{s}.txt"
         procs.append(subprocess.Popen(cmd, shell=True))
@@ -174,29 +248,48 @@ while True:
     for pr in procs:
         try: pr.wait(timeout=max(1, deadline - time.time()))
         except subprocess.TimeoutExpired: pr.kill()
-    gain = imp = var = 0; gg = {"A": 0, "L": 0, "B": 0}; ge = {"A": 0, "L": 0, "B": 0}
+    gain = imp = var = 0; gg = {g: 0 for g in GR}; ge = {g: 0 for g in GR}; nvr = {g: 0 for g in GR}
     for s in range(jobs):
+        try: logl = (d / f"log{s}.txt").read_text().split("\n")
+        except Exception: logl = []
+        for line in logl:   # iş başına adım: prop/s x süre (verbose satırı yalnız tamamlanan işler için yazılır)
+            if "prop/s" not in line: continue
+            t = line.split()
+            pid, _, gi = t[0].partition("#")
+            if pid not in P or not gi: continue
+            try: x = acc(pid, gi[0]); x["items"] += 1; x["steps"] += int(line.split("prop/s")[1].split()[0]) * tper
+            except Exception: pass
         L = (d / f"out{s}.txt").read_text().split("\n"); k = 0
         while k < len(L):
             t = L[k].split()
             if len(t) == 4 and t[0] in ("R", "V") and t[1].split("#")[0] in P:
-                pid, _, grp = t[1].partition("#"); n = int(t[3])
+                pid, _, gi = t[1].partition("#"); n = int(t[3]); grp = gi[:1] or "A"; idx = int(gi[1:] or 0)
                 if k + 1 + n > len(L): break
                 try: prog = [[o, int(i), int(j), int(dd)] for o, i, j, dd in (L[k + 1 + q].split() for q in range(n))]
                 except ValueError: prog = None
                 k += n + 1
                 if not prog or not replay(P[pid], prog): continue
+                x = acc(pid, grp); x["min"] = n if x["min"] is None else min(x["min"], n)
+                lin = ORIG[pid] if grp in ("A", "H") else grp
+                CRED[(pid, lin)] = min(CRED.get((pid, lin), n), n)
+                vh = vs_hash(values(pid, prog)); new = len(prog) <= len(B[pid]) and vh not in SEEN[pid]   # arşive ilk kez giren eşit (ya da kısa) değer kümesi
+                if new: SEEN[pid].add(vh); x["newvs"] += 1; nvr[grp] += 1
+                EV.write(json.dumps({"r": rnd, "id": pid, "g": grp, "i": idx, "start": int(t[2]), "len": n, "I0": I0[pid], "best": len(B[pid]), "lineage": lin, "new_vs": new}) + "\n")
                 if len(prog) < len(B[pid]):
-                    gg[grp] = gg.get(grp, 0) + len(B[pid]) - len(prog)
-                    gain += len(B[pid]) - len(prog); imp += 1; B[pid] = prog; CUR[pid] = prog
-                    print("improved", pid, len(prog), "group", grp, flush=True)
+                    gg[grp] += len(B[pid]) - len(prog)
+                    gain += len(B[pid]) - len(prog); imp += 1; B[pid] = prog; CUR[pid] = prog; ORIG[pid] = lin
+                    if grp == "L": SL[pid][idx] = prog
+                    if grp == "B": SB[pid][idx] = prog
+                    print("improved", pid, len(prog), "group", grp, "lineage", lin, flush=True)
                 elif len(prog) == len(B[pid]):
-                    ge[grp] = ge.get(grp, 0) + 1
-                    if grp in ("L", "B"): LINV.append((pid, prog))   # walked alternatives: next lineage generation
+                    ge[grp] += 1; x["eq"] += 1
+                    if grp in ("L", "B"): LINV.append((pid, prog)); (SL if grp == "L" else SB)[pid][idx] = prog   # yürüyüş kendi ucundan sürer
                     elif pid in CUR: CUR[pid] = prog; var += 1
+                elif grp == "B" and len(prog) == len(B[pid]) + 1: SB[pid][idx] = prog
             else: k += 1
-    write_out()
-    hist.append({"round": rnd, "tper": round(tper, 1), "improved": imp, "gain": gain, "variants": var, "gain_by_group": gg, "equal_by_group": ge, "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})
+    EV.flush(); write_out(); ab = abstats()
+    hist.append({"round": rnd, "tper": round(tper, 1), "items": len(items), "improved": imp, "gain": gain, "variants": var, "gain_by_group": gg, "equal_by_group": ge,
+                 "new_vs_by_group": nvr, "LB_unique_gain_common": ab["sets"]["A&B"]["score"]["LB_unique_gain"], "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})
     (WORK / "history.json").write_text(json.dumps(hist, indent=1))
     print(hist[-1], flush=True)
     for f in d.glob("in*.txt"): f.unlink()

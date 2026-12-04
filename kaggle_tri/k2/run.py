@@ -111,6 +111,27 @@ def write_out():
         w = csv.writer(f); w.writerow(["id", "program"])
         for pid in sorted(CUR): w.writerow([pid, json.dumps(CUR[pid], separators=(",", ":"))])
 
+BENCH_PID = "scored_0242"   # 2026-12-04 Kaggle hız çarpanı (furkan): TPU kerneliyle aynı sabit bulmaca, 40 sn, 1 ve tüm işçiler
+def bench():
+    res = []
+    for W in sorted({1, jobs}):
+        d = WORK / f"bench{W}"; d.mkdir(exist_ok=True); (d / "in.txt").write_text(enc(BENCH_PID, B[BENCH_PID]))
+        t = time.time()
+        procs = [subprocess.Popen(f"{exe} --time 40 --seed {s + 1} --verbose {CFG[0]} < {d}/in.txt > {d}/out{s}.txt 2> {d}/log{s}.txt", shell=True) for s in range(W)]
+        for pr in procs: pr.wait()
+        props = []
+        for s in range(W):
+            for line in open(d / f"log{s}.txt"):
+                if "prop/s" in line:
+                    try: props.append(int(line.split("prop/s")[1].split()[0]))
+                    except Exception: pass
+        res.append({"puzzle": BENCH_PID, "len": len(B[BENCH_PID]), "workers": W, "wall_s": round(time.time() - t, 1), "per_proc_prop_s": round(sum(props) / max(1, len(props))), "total_prop_s": sum(props), "n": len(props), "cpu_count": os.cpu_count()})
+        print("bench", res[-1], flush=True)
+        for f in d.glob("out*.txt"): f.unlink()
+    (WORK / "bench.json").write_text(json.dumps(res, indent=1))
+try: bench()
+except Exception as e: print("bench failed", e, flush=True)
+
 write_out(); hist = []; rnd = 0; tper = TPER
 while True:
     remaining = BUDGET - (time.time() - T0)

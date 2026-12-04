@@ -1,11 +1,13 @@
 """Arşivdeki üretici kenarlarından (collect.py) her bulmaca için CP-SAT ile en kısa çok çıktılı DAG'ı seç,
-48 register'a sığdır, doğrula. Kullanım: python extract.py puzzles.csv best.csv archive.jsonl out.csv [tlim] [procs]
+48 register'a sığdır, doğrula. Kullanım: [FEAS=1] python extract.py puzzles.csv best.csv archive.jsonl out.csv [tlim] [procs]
 Çıktı: out.csv (yalnız kısalanlar yerine konmuş tam submission) + stderr'de bulmaca başına: mevcut / havuz / sığan."""
 import sys, csv, json, time, collections, os
-sys.path.insert(0, '/home/user/santa--2026/cone')
+sys.path.insert(0, '/home/user/santa--2026/cone'); sys.path.insert(0, '/mnt/project-files/santa2026')
+from validate import run
 csv.field_size_limit(1 << 30)
 from multiprocessing import Pool
 pz, bestf, arch, outf = sys.argv[1:5]
+FEAS = os.environ.get("FEAS") == "1"
 TL = float(sys.argv[5]) if len(sys.argv) > 5 else 10
 NP = int(sys.argv[6]) if len(sys.argv) > 6 else 4
 P = {r["id"]: r for r in csv.DictReader(open(pz))}
@@ -32,12 +34,20 @@ def work(line):
         if t not in use: return k, len(BEST[k]), None, None, None
         m.Add(use[t] == 1)
     for v in ns: m.Add(sum(take[i] for i in prod[v]) == use[v])
+    cons = collections.defaultdict(list)   # hedef olmayan kullanılan değer en az bir seçili kenarda girdi olmalı (israf yok; çözüm kaybetmez)
+    for i, (op, a, b, v) in enumerate(edges):
+        for x in {a, b}:
+            if x not in stset: cons[x].append(i)
+    tgs = set(tg)
+    for v in ns:
+        if v not in tgs: m.AddBoolOr([take[i] for i in cons[v]] + [use[v].Not()])
     for i, (op, a, b, v) in enumerate(edges):
         for x in {a, b}:
             if x in stset: continue
             m.AddImplication(take[i], use[x])
             m.Add(rank[x] < rank[v]).OnlyEnforceIf(take[i])
-    m.Minimize(sum(take))
+    if FEAS: m.Add(sum(take) <= len(BEST[k]) - 1)   # furkan 2026-12-04: uygunluk sorusu (I-1); INFEASIBLE = havuzda daha kısa DAG yok kanıtı
+    else: m.Minimize(sum(take))
     # hint: incumbent
     reg = [None] * 48
     for i, v in enumerate(st): reg[i] = v
@@ -53,8 +63,9 @@ def work(line):
         m.AddHint(use[v], 1 if v in pos else 0); m.AddHint(rank[v], pos[v] + 1 if v in pos else N)
     s = cp_model.CpSolver(); s.parameters.max_time_in_seconds = TL; s.parameters.num_workers = 1
     st_ = s.Solve(m)
+    if FEAS and st_ == cp_model.INFEASIBLE: return k, len(BEST[k]), None, None, "INFEASIBLE"
     if st_ not in (cp_model.OPTIMAL, cp_model.FEASIBLE): return k, len(BEST[k]), None, None, None
-    obj = int(round(s.ObjectiveValue())); opt = st_ == cp_model.OPTIMAL
+    obj = sum(s.Value(t) for t in take) if FEAS else int(round(s.ObjectiveValue())); opt = st_ == cp_model.OPTIMAL
     if obj >= len(BEST[k]): return k, len(BEST[k]), obj, None, opt
     rec = {}; rk = {}
     for i, (op, a, b, v) in enumerate(edges):
@@ -74,8 +85,13 @@ if __name__ == "__main__":
     t0 = time.time(); out = dict(BEST); gain = 0; pool_gain = 0; nopt = 0
     with Pool(NP) as pl:
         for k, cur, obj, prog, opt in pl.imap_unordered(work, lines, chunksize=1):
+            if opt == "INFEASIBLE": print(f"INFEAS {k} cur={cur}", file=sys.stderr, flush=True); nopt += 1; continue
+            if prog:   # 48 register'da çalıştırılıp tüm hedefleri ürettiği doğrulanmadan sayılmaz
+                p = P[k]
+                if not run(prog, json.loads(p["starting_values"]), json.loads(p["targets"]), int(p["value_limit"]))[0]:
+                    print(f"BADFIT {k}", file=sys.stderr, flush=True); prog = None
             if obj is not None and not opt: print(f"NOOPT {k} cur={cur} pool={obj}", file=sys.stderr, flush=True)
-            if obj is None: print(f"NOSOL {k} cur={cur}", file=sys.stderr, flush=True)
+            if obj is None: print(f"{'UNKNOWN' if FEAS else 'NOSOL'} {k} cur={cur}", file=sys.stderr, flush=True)
             if obj is not None:
                 if obj < cur: pool_gain += cur - obj
                 if opt: nopt += 1

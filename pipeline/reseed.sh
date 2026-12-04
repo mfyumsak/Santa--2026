@@ -33,6 +33,16 @@ try:
     hot24 |= {r["id"] for r in csv.DictReader(open(hist)) if r["snapshot_utc"] >= cut24 and r["id"] in N}
 except Exception as e: print("history yok", e)
 open(os.path.join(os.path.dirname(hotf), "hot24.txt"), "w").write("\n".join(sorted(hot24)) + "\n"); print("hot24", len(hot24))
+# furkan 2026-12-04 ("Evet"): georgymamarin/santa-2026-two-program-lineages open_targets.csv (herkese açık; bulmacaları aile
+# tipine göre fazlalığa göre sıralar) ilk 100 bulmaca kernellerde ikinci yuva alır. Yalnız hot.txt'ye eklenir, hot24'e değil
+# (hot24 dolarsa k0-k3 yalnız o bulmacalara geçer).
+try:
+    ot = sorted(glob.glob(os.path.join(W, "ds_georgymamarin_santa-2026-two-program-lineages", "open_targets.csv")))
+    rows = sorted(csv.DictReader(open(ot[0])), key=lambda r: float(r["rank"]))
+    top = [r["id"] for r in rows if r["id"] in N and len(json.loads(N[r["id"]])) >= 20][:100]
+    open("/mnt/project-files/santa2026/open_targets_top100.txt", "w").write("\n".join(top) + "\n")
+    hot |= set(top); open(hotf, "w").write("\n".join(sorted(hot)) + "\n"); print("hot + open_targets", len(hot), len(top))
+except Exception as e: print("open_targets yok", e)
 cur = {}
 for f in glob.glob(os.path.join(W, "own_santa2026-triwalk-private-*", "cur.csv")):
     for r in csv.DictReader(open(f)):

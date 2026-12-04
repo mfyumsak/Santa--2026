@@ -97,7 +97,10 @@ if __name__ == "__main__":
                 if obj < cur: pool_gain += cur - obj
                 if opt: nopt += 1
                 if obj < cur: print(f"{k} cur={cur} pool={obj} fit={len(prog) if prog else None} opt={opt}", file=sys.stderr, flush=True)
-            if prog and len(prog) < len(out[k]): gain += len(out[k]) - len(prog); out[k] = prog
+            if prog and len(prog) < len(out[k]):
+                gain += len(out[k]) - len(prog); out[k] = prog
+                if os.environ.get("FOUND_OUT"):   # doğrulanmış kısalma hemen diske (süreç kesilirse kaybolmasın)
+                    with open(os.environ["FOUND_OUT"], "a", newline="") as f: csv.writer(f).writerow([k, json.dumps(prog, separators=(",", ":"))])
     with open(outf, "w", newline="") as f:
         w = csv.writer(f); w.writerow(["id", "program"])
         for k in sorted(P): w.writerow([k, json.dumps(out[k], separators=(",", ":"))])

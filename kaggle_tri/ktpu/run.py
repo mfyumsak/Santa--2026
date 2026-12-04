@@ -118,7 +118,7 @@ def run_bench(tag, W, inputs):
                 try: v = int(line.split("prop/s")[1].split()[0])
                 except Exception: pass
         props.append(v)
-    for f in d.glob("out*.txt"): f.unlink()
+    for f in d.glob("*.txt"): f.unlink()
     return props, round(time.time() - t, 1)
 def bench():
     """Ölçekleme ölçümü (furkan 2026-12-04). 1) aynı bulmaca, W = 1/28/56/112/jobs: toplam ve süreç başı prop/s.
@@ -140,7 +140,9 @@ def bench():
         a, b = res["mixed"]; res["mixed_ratio_est"] = round(b["workers"] * b["first112_mean_prop_s"] / max(1, a["workers"] * a["first112_mean_prop_s"]), 3)
         # furkan 12-04: yan yana oku: tüm kuyruğun toplamı ve ortak 112 bulmacanın toplam hızı (ek 110 işçi devreye girince ne değişti)
         res["mixed_summary"] = {"total_at_112": a["total_prop_s"], "total_at_jobs": b["total_prop_s"], "common112_at_112": a["first112_total_prop_s"],
-                                "common112_at_jobs": b["first112_total_prop_s"], "extra_procs_at_jobs": b["extra_total_prop_s"]}
+                                "common112_at_jobs": b["first112_total_prop_s"], "extra_procs_at_jobs": b["extra_total_prop_s"],
+                                # net getiri = ek işçilerin ürettiği - ortak 112 işçinin kaybettiği
+                                "net_gain_jobs_vs_112": b["extra_total_prop_s"] - (a["first112_total_prop_s"] - b["first112_total_prop_s"])}
     (WORK / "bench.json").write_text(json.dumps(res, indent=1))
 try: bench()
 except Exception as e: print("bench failed", e, flush=True)
@@ -194,6 +196,7 @@ ST = {}    # (pid, grup) -> {"items", "steps", "min", "eq", "newvs"}
 def acc(pid, g): return ST.setdefault((pid, g), {"items": 0, "steps": 0, "min": None, "eq": 0, "newvs": 0})
 ORIG = {k: "A" for k in P}   # CUR'un (A'nın yürüyüş durumunun) hangi gruptan geldiği: L/B kısaltmasından devam eden A işinin kazancı L/B'ye yazılır
 CRED = {}  # (pid, grup) -> bu grubun soyundan bulunan en kısa uzunluk
+REACHED = {}  # (pid, değer kümesi hash) -> ulaşan gruplar: bilinen kümelere yeniden ulaşmalar DAHİL (oturumlar arası birleştirme için)
 FOUND = {}  # (pid, değer kümesi hash) -> {"len", "groups": bulan gruplar, bulma sırasıyla}; yalnız oturum başı arşivde olmayanlar
 EV = open(WORK / "events.jsonl", "a")
 SETS = {"all": set(P), "A": MINE, "A&L": MINE & set(SL), "A&B": MINE & set(SB), "A&L&B": MINE & set(SL) & set(SB)}
@@ -230,6 +233,9 @@ def abstats():
     with open(WORK / "found_sets.csv", "w", newline="") as f:   # oturumlar arası: hangi yeni küme hangi gruplarca bulundu
         w = csv.writer(f); w.writerow(["id", "vs", "len", "groups"])
         for (k, vh), v in sorted(FOUND.items()): w.writerow([k, vh, v["len"], "".join(v["groups"])])
+    with open(WORK / "reached_sets.csv", "w", newline="") as f:   # yeni + bilinen: pipeline/ab_report.py oturumları bununla birleştirir
+        w = csv.writer(f); w.writerow(["id", "vs", "len", "groups", "new"])
+        for (k, vh), v in sorted(REACHED.items()): w.writerow([k, vh, v["len"], "".join(v["groups"]), int((k, vh) in FOUND)])
     return out
 
 write_out(); hist = []; rnd = 0; tper = TPER
@@ -287,6 +293,9 @@ while True:
                 # oturum başı arşivde olmayan eşit (ya da kısa) değer kümesi. Sıra bağımsız (furkan 12-04): aynı yeni kümeyi bulan HER grup
                 # bir kez sayılır; hangi grupların bulduğu FOUND'da tutulur (L/B'nin bulup A'nın bulamadığı kümeler abstats'ta).
                 vh = vs_hash(values(pid, prog)); new = len(prog) <= len(B[pid]) and vh not in SEEN[pid]
+                if len(prog) <= len(B[pid]):
+                    rg = REACHED.setdefault((pid, vh), {"len": n, "groups": []})
+                    if grp not in rg["groups"]: rg["groups"].append(grp)
                 if new:
                     fg = FOUND.setdefault((pid, vh), {"len": n, "groups": []})
                     if grp not in fg["groups"]: fg["groups"].append(grp); x["newvs"] += 1; nvr[grp] += 1
@@ -308,6 +317,6 @@ while True:
                  "new_vs_by_group": nvr, "LB_unique_gain_common": ab["sets"]["A&B"]["score"]["LB_unique_gain"], "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})
     (WORK / "history.json").write_text(json.dumps(hist, indent=1))
     print(hist[-1], flush=True)
-    for f in d.glob("in*.txt"): f.unlink()
+    for f in d.glob("*.txt"): f.unlink()   # 222 işçinin tur dosyaları çıktıyı şişirmesin (sonuçlar events.jsonl'de)
     rnd += 1
 print("final total", total(), flush=True)

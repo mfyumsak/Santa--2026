@@ -91,6 +91,7 @@ if __name__ == "__main__":
                 if not run(prog, json.loads(p["starting_values"]), json.loads(p["targets"]), int(p["value_limit"]))[0]:
                     print(f"BADFIT {k}", file=sys.stderr, flush=True); prog = None
             if obj is not None and not opt: print(f"NOOPT {k} cur={cur} pool={obj}", file=sys.stderr, flush=True)
+            if obj is not None and opt is True and obj >= cur: print(f"OPT {k} cur={cur} pool={obj}", file=sys.stderr, flush=True)   # her bulmaca loga düşsün (yeniden başlatmada atlanır)
             if obj is None: print(f"{'UNKNOWN' if FEAS else 'NOSOL'} {k} cur={cur}", file=sys.stderr, flush=True)
             if obj is not None:
                 if obj < cur: pool_gain += cur - obj

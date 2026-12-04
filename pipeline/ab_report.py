@@ -67,3 +67,24 @@ if G:
                 "yalnız L": sum(1 for g in gs if g == {"L"}), "yalnız B": sum(1 for g in gs if g == {"B"})}
     print("\n== Oturumlar arası (en az bir oturumda arşive yeni giren kümeler, ulaşan gruplar birleşik) ==")
     print(" ", cnt(NEW))
+    # ilk keşif (furkan 12-04): kümeye en erken (oturum, tur) anında ulaşan gruplar. Aynı turda birden çok grup = berabere.
+    # "L/B önce, A sonra" ile "L/B buldu, A hiç bulmadı" ayrı okunur; ikincisinin zamanla azalması A'nın sonradan yetiştiğini gösterir.
+    first = {}
+    for si, d in enumerate(sess):
+        f = os.path.join(d, "events.jsonl")
+        if not os.path.exists(f): continue
+        for line in open(f):
+            try: e = json.loads(line)
+            except Exception: continue
+            key = (e["id"], e.get("vs"))
+            if key not in NEW or e["len"] > e["best"]: continue
+            t = (si, e["r"]); g = "A" if e["g"] in ("A", "H") else e["g"]
+            if key not in first or t < first[key][0]: first[key] = (t, {g})
+            elif t == first[key][0]: first[key][1].add(g)
+    c = collections.Counter()
+    for key, (t, gs) in first.items():
+        lb, a = bool(gs & {"L", "B"}), "A" in gs
+        if lb and a: c["aynı turda A ve L/B"] += 1
+        elif a: c["ilk A"] += 1
+        elif lb: c["ilk L/B, A sonra ulaştı" if G[key] & {"A", "H"} else "ilk L/B, A hiç ulaşmadı"] += 1
+    print("  ilk keşif:", dict(c))

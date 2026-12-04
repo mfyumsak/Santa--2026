@@ -15,6 +15,11 @@ while read kind ref; do
     d) mkdir -p d_$d; timeout 180 kaggle datasets download -d $ref -p d_$d --unzip >/dev/null 2>&1 || true;;
   esac
 done < $ROOT/fast_sources.txt
+# kendi kernellerimizin (5 CPU triwalk + TPU) son tamamlanan çıktısından yalnız submission.csv (doğrulanmış kısalmalar):
+# kazançları 3 saatlik tam birleştirmeyi beklemeden alır (furkan 2026-12-04). TPU'nun binlerce tur dosyası indirilmez.
+for kk in santa2026-triwalk-private-0 santa2026-triwalk-private-1 santa2026-triwalk-private-2 santa2026-triwalk-private-3 santa2026-triwalk-private-4 santa2026-triwalk-private-tpu; do
+  mkdir -p own_$kk; timeout 90 kaggle kernels output mfurkanyumsak/$kk -p own_$kk --file-pattern '^submission\.csv$' >/dev/null 2>&1 || true
+done
 cd $ROOT
 python3 merge.py data/puzzles.csv $W/merged.csv submission_best.csv $(ls own_gains.csv local_found.csv 2>/dev/null) $(find $W -name "*.csv" -size +100k ! -name merged.csv) > $W/merge.log
 NEW=$(python3 validate.py data/puzzles.csv $W/merged.csv | tail -1 | sed 's/.*score=//')

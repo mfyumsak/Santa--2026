@@ -24,7 +24,7 @@ mkdir -p $ROOT/cpu_bench; for i in 0 1 2 3 4; do f=own_santa2026-triwalk-private
 T=own_santa2026-triwalk-private-tpu; if [ -f $T/history.json ]; then
   h=$(cat $T/history.json $T/bench.json 2>/dev/null | md5sum | cut -c1-12)
   if ! grep -qs "$h" $ROOT/tpu_sessions/index.txt; then
-    dd=$ROOT/tpu_sessions/$(date -u +%m%d_%H%M); mkdir -p $dd; cp $T/*.json $T/*.csv $T/*.jsonl $dd/ 2>/dev/null; echo "$h $(basename $dd)" >> $ROOT/tpu_sessions/index.txt
+    dd=$ROOT/tpu_sessions/$(date -u +%m%d_%H%M); mkdir -p $dd; cp $T/*.json $T/*.csv $T/*.jsonl $dd/ 2>/dev/null || true; echo "$h $(basename $dd)" >> $ROOT/tpu_sessions/index.txt
   fi
 fi
 cd $ROOT

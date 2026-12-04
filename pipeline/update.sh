@@ -13,7 +13,7 @@ for k in $(cat refs.txt); do d=$(echo $k | tr / _); mkdir -p $d; timeout 120 kag
 for q in "santa 2026" "santa-2026" "elf calculator"; do for pg in 1 2; do kaggle datasets list -s "$q" --sort-by updated --page $pg 2>/dev/null | awk 'NR>2{print $1}'; done; done | grep -iE "santa|elf" | grep -viE "squares|202[2-5]|leaderboard" | sort -u > dsrefs.txt
 for k in $(cat dsrefs.txt); do d=ds_$(echo $k | tr / _); mkdir -p $d; timeout 180 kaggle datasets download -d $k -p $d --unzip >/dev/null 2>&1 || true; done
 # kendi gizli Kaggle LNS çalıştırmamızın son tamamlanan çıktısı
-for kk in santa2026-dag-lns-private santa2026-dag-lns-private-2 santa2026-triwalk-private-0 santa2026-triwalk-private-1 santa2026-triwalk-private-2 santa2026-triwalk-private-3 santa2026-triwalk-private-4; do mkdir -p own_$kk; timeout 300 kaggle kernels output mfurkanyumsak/$kk -p own_$kk >/dev/null 2>&1 || true; done
+for kk in santa2026-dag-lns-private santa2026-dag-lns-private-2 santa2026-triwalk-private-0 santa2026-triwalk-private-1 santa2026-triwalk-private-2 santa2026-triwalk-private-3 santa2026-triwalk-private-4 santa2026-triwalk-private-tpu; do mkdir -p own_$kk; timeout 300 kaggle kernels output mfurkanyumsak/$kk -p own_$kk >/dev/null 2>&1 || true; done
 cd $ROOT
 python3 merge.py data/puzzles.csv $W/merged.csv submission_best.csv $(ls own_gains.csv local_found.csv 2>/dev/null) $(find $W -name "*.csv" -size +100k ! -name merged.csv ! -name opt.csv) > $W/merge.log
 sed 's/Counter.*//' $W/merge.log

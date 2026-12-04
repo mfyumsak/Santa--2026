@@ -76,3 +76,4 @@ ok=0; for k in 0 1 2 3 4; do
 done
 echo "RESEED OK: $ok/5 kernel başlatıldı"
 bash $REPO/pipeline/eq_fresh.sh push 2>&1 | tail -2 || true
+bash $REPO/pipeline/tpu_push.sh 2>&1 | tail -2 || true

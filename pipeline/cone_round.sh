@@ -22,7 +22,7 @@ case "$o" in *successfully*) ;; *) echo "CONE FAIL: push"; exit 1;; esac
 fi
 T0=$(date +%s); sleep 60
 while true; do st=$(k kernels status mfurkanyumsak/santa2026-cone-gpu-private | tail -1); case "$st" in *COMPLETE*|*ERROR*|*CANCEL*) break;; esac
-  [ $(( ($(date +%s) - T0) / 60 )) -ge ${MAXW:-100} ] && { echo "CONE WAIT: $st, ${MAXW:-100} dk doldu (sonraki çalıştırma aynı sorgularla devam eder)"; exit 3; }; sleep 30; done
+  [ $(( ($(date +%s) - T0) / 60 )) -ge ${MAXW:-100} ] && { echo "CONE WAIT: $st, ${MAXW:-100} dk doldu (sonraki çalıştırma aynı sorgularla devam eder)"; exit 3; }; sleep 120; done
 echo "$st, bekleme+çalışma $(( ($(date +%s) - T0) / 60 )) dk"
 rm -rf "$OUT"; mkdir -p "$OUT"; k kernels output mfurkanyumsak/santa2026-cone-gpu-private -p "$OUT" > /dev/null
 python3 -I - "$OUT" <<'PY'

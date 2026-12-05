@@ -6,6 +6,12 @@ Q=$1; EQ=${2:-0}; OUT=$3
 REPO=$(cd "$(dirname "$0")/.." && pwd); QD=$REPO/kaggle_cone/qds
 k() { for t in 1 2 3 4 5 6 7 8 9 10; do o=$(timeout 120 kaggle "$@" 2>&1); case "$o" in *"rate limited"*) sleep 60;; *) break;; esac; done; echo "$o"; }
 cp "$Q" $QD/cone_queries.txt; SZ=$(stat -c %s $QD/cone_queries.txt)
+# 2026-12-05: kernel aynı sorgularla zaten kuyrukta/çalışıyorsa yeniden itme (itmek kuyruğun sonuna atar), yalnız bekle ve topla.
+# Kaggle GPU kuyruğu saatlerce sürebilir; harness arka plan işi 2 saatte kesildiği için bekleme MAXW dakikayla sınırlı (CONE WAIT).
+st0=$(k kernels status mfurkanyumsak/santa2026-cone-gpu-private | tail -1)
+s0=$(k datasets files mfurkanyumsak/santa2026-cone-queries | awk '$1=="cone_queries.txt"{print $2}')
+case "$st0" in *QUEUED*|*RUNNING*) [ "$s0" = "$SZ" ] && RESUME=1;; esac
+if [ "${RESUME:-0}" = 1 ]; then echo "CONE RESUME: kernel $st0, aynı sorgular, itme yok"; else
 k datasets version -p $QD -m "queries $(wc -l < $Q)" | tail -1
 for i in $(seq 1 60); do s=$(k datasets files mfurkanyumsak/santa2026-cone-queries | awk '$1=="cone_queries.txt"{print $2}'); [ "$s" = "$SZ" ] && break; sleep 15; done
 [ "$s" = "$SZ" ] || { echo "CONE FAIL: sorgu dataset'i hazır değil"; exit 1; }
@@ -13,8 +19,10 @@ sed -i "s/^ALLOW_EQ = \"[01]\"/ALLOW_EQ = \"$EQ\"/" $REPO/kaggle_cone/run.py
 o=$(k kernels push -p $REPO/kaggle_cone --accelerator NvidiaTeslaT4 -t 3600 | tail -1); echo "$o"
 sed -i 's/^ALLOW_EQ = "[01]"/ALLOW_EQ = "0"/' $REPO/kaggle_cone/run.py
 case "$o" in *successfully*) ;; *) echo "CONE FAIL: push"; exit 1;; esac
+fi
 T0=$(date +%s); sleep 60
-while true; do st=$(k kernels status mfurkanyumsak/santa2026-cone-gpu-private | tail -1); case "$st" in *COMPLETE*|*ERROR*|*CANCEL*) break;; esac; sleep 30; done
+while true; do st=$(k kernels status mfurkanyumsak/santa2026-cone-gpu-private | tail -1); case "$st" in *COMPLETE*|*ERROR*|*CANCEL*) break;; esac
+  [ $(( ($(date +%s) - T0) / 60 )) -ge ${MAXW:-100} ] && { echo "CONE WAIT: $st, ${MAXW:-100} dk doldu (sonraki çalıştırma aynı sorgularla devam eder)"; exit 3; }; sleep 30; done
 echo "$st, bekleme+çalışma $(( ($(date +%s) - T0) / 60 )) dk"
 rm -rf "$OUT"; mkdir -p "$OUT"; k kernels output mfurkanyumsak/santa2026-cone-gpu-private -p "$OUT" > /dev/null
 python3 -I - "$OUT" <<'PY'

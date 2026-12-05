@@ -25,6 +25,7 @@ N=$(($(wc -l < $W/changed.csv) - 1)); [ $N -lt 5 ] && { echo "CONE SKIP: yalnız
 cd $REPO/cone
 python3 gen_queries.py $PZ $W/changed.csv $W/q0.txt | tail -1
 bash $REPO/pipeline/cone_round.sh $W/q0.txt 1 $W/out0 | grep -v "%|" | tee $W/r0.txt
+grep -q "CONE WAIT" $W/r0.txt && { echo "CONE WAIT: GPU kernel hâlâ kuyrukta; koni tabanı güncellenmedi, sonraki çalıştırma bekleyen kerneli toplar"; exit 0; }
 M0=$(grep -o "GPU kernel süresi dk: [0-9.]*" $W/r0.txt | awk '{print $NF}'); echo "$(date -u +%F) $(date -u +%H:%M) ${M0:-0} changed-r0" >> $LOG
 grep SAVING $W/out0/all.txt > $W/s0.txt || true
 python3 apply_sav.py $PZ $W/base.csv $W/a0.csv $W/s0.txt | tail -1

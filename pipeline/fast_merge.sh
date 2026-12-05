@@ -7,6 +7,10 @@ set -e
 ROOT=/mnt/project-files/santa2026; W=${WORK:?}
 # tam birleştirme (update.sh) çalışıyorsa çık (eq_chain/cone yalnız son saniyelerinde yazar): ikisi aynı anda submission_best.csv'ye yazmasın
 pgrep -f "pipeline/update\.sh" >/dev/null && { echo "FAST SKIP: başka bir birleştirme çalışıyor"; exit 0; }
+# 2026-12-05: eski çalışma dizinleri konteynerin disk payını doldurdu (16:40 UTC rutini "No space left"). Kardeş dizinlerden
+# 3 saatten eski fast_* ve 12 saatten eski light_/full_/lb_ dizinlerini sil (hepsi yeniden üretilebilir indirmeler).
+P=$(dirname "$W"); find "$P" -maxdepth 1 -type d -name 'fast_*' -mmin +180 -exec rm -r {} + 2>/dev/null || true
+find "$P" -maxdepth 1 -type d \( -name 'light_*' -o -name 'full_*' -o -name 'lb_*' \) -mmin +720 -exec rm -r {} + 2>/dev/null || true
 mkdir -p $W; cd $W
 while read kind ref; do
   [ -z "$ref" ] && continue; d=$(echo $ref | tr / _)

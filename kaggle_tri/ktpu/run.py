@@ -10,7 +10,7 @@ csv.field_size_limit(10**9)
 SHARD = 0
 NSHARD = 1
 T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 8.3 * 3600))
-TPER = 240.0
+TPER = 120.0   # 2026-12-06: iki oturum da ~1,8 saatte dışarıdan kesildi; 240 sn ile tur 52 dk sürüyordu, kesilen tur boşa gidiyordu. 120 sn = ~24 dk tur
 CFG = ["--rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 2 --T 0.2 --rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 1 --T 0.2 --rb 0.85 --deep 0.4",

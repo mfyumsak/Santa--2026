@@ -13,8 +13,10 @@ N=$(awk -v w="$WK" '$1>=w && $3=="push"' $ROOT/tpu_log.txt 2>/dev/null | wc -l)
 L=$(tail -1 $ROOT/tpu_log.txt 2>/dev/null | awk '{print $1" "$2}')
 [ -n "$L" ] && [ $(( $(date -u +%s) - $(date -u -d "$L" +%s) )) -lt 72000 ] && { echo "TPU SKIP: son itme $L UTC"; exit 0; }
 o=$(timeout 180 kaggle kernels push -p $REPO/kaggle_tri/ktpu --accelerator TpuV5E8 -t 30600 2>&1 | tail -1); echo "$o"
-case "$o" in *successfully*) echo "$(date -u +'%F %H:%M') push" >> $ROOT/tpu_log.txt; echo "TPU PUSHED"
-  # bu oturuma verilen B ve L başlangıçları bir daha verilmesin
+case "$o" in *successfully*) D=$(date -u +'%F %H:%M'); echo "$D push" >> $ROOT/tpu_log.txt; echo "TPU PUSHED"
+  # bu oturuma verilen B ve L başlangıçları bir daha verilmesin. Girdinin kopyası tpu_inputs/'a: oturum arşivlenince tpu_unwalk.py
+  # hiç yürünmeyenleri (events.jsonl'de sıra numarası olmayanları) walked'dan çıkarıp tpu_unrun.csv'ye yazar (furkan 2026-12-07)
+  I=$ROOT/tpu_inputs/$(echo "$D" | tr -d ':' | tr ' ' '_'); mkdir -p $I; cp $REPO/kaggle_tri/ds/lin[01].csv $I/ 2>/dev/null || true
   for x in 1 0; do [ -f $REPO/kaggle_tri/ds/lin$x.csv ] && python3 -I -c "
 import csv, json, hashlib, sys
 csv.field_size_limit(1 << 30)

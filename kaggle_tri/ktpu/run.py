@@ -153,6 +153,10 @@ LINV = []
 #  B: 1 komut uzun, ara değer kümesi en farklı programlar (lin1.csv).   H: hot.txt bulmacalarına A'nın ikinci yuvası (karşılaştırmaya girmez).
 # Eşit bütçe: her turda bulmaca başına A 1 iş, L 1 iş (adaylar arasında sırayla), B 1 iş; süre ve ayar karışımı aynı.
 I0 = {k: len(B[k]) for k in P}
+TAGS = {}   # (bulmaca, grup) -> yuva sırasıyla kaynak etiketleri; yuva programı yürüyüşle değişse de etiket başlangıcınındır
+def tagof(k, g, i):
+    t = TAGS.get((k, g), [])
+    return t[i] if i < len(t) else ""
 def load_starts(name, ex):
     out, seen = {}, set()
     for nm in name:
@@ -161,7 +165,9 @@ def load_starts(name, ex):
                 k = r["id"].split("@")[0]
                 if k not in P or k not in MINE or r["program"] in seen: continue
                 prog = json.loads(r["program"])
-                if len(prog) == len(B[k]) + ex and prog != B[k] and replay(P[k], prog): out.setdefault(k, []).append(prog); seen.add(r["program"])
+                if len(prog) == len(B[k]) + ex and prog != B[k] and replay(P[k], prog):
+                    out.setdefault(k, []).append(prog); seen.add(r["program"])
+                    TAGS.setdefault((k, "B" if ex else "L"), []).append(r["id"].split("@")[1][:1] if "@" in r["id"] else "")   # lin_plus1 kaynak etiketi (c/f/g/e/t)
         except Exception as e:
             print("no", nm, e, flush=True)
     return out
@@ -284,13 +290,13 @@ while True:
                 if nd < len(js):
                     k0, q0, g0, i0 = js[nd]
                     JOBS.write(json.dumps({"r": rnd, "w": s, "pos": nd, "id": k0, "g": g0, "i": i0, "start_len": len(q0), "start_vs": vs_hash(values(k0, q0)),
-                                           "I0": I0[k0], "level": "completed", "steps": int(st), "end_len": int(t[-1]), "tag_ok": t[0] == f"{k0}#{g0}{i0}"}) + "\n")
+                                           "I0": I0[k0], "level": "completed", "steps": int(st), "end_len": int(t[-1]), "tag_ok": t[0] == f"{k0}#{g0}{i0}", "src": tagof(k0, g0, i0)}) + "\n")
                 nd += 1
             except Exception: pass
         for j in range(nd, len(js)):
             k0, q0, g0, i0 = js[j]
             JOBS.write(json.dumps({"r": rnd, "w": s, "pos": j, "id": k0, "g": g0, "i": i0, "start_len": len(q0), "start_vs": vs_hash(values(k0, q0)),
-                                   "I0": I0[k0], "level": "stepped" if j == nd else "assigned", "steps": None, "end_len": None}) + "\n")
+                                   "I0": I0[k0], "level": "stepped" if j == nd else "assigned", "steps": None, "end_len": None, "src": tagof(k0, g0, i0)}) + "\n")
         L = (d / f"out{s}.txt").read_text().split("\n"); k = 0
         while k < len(L):
             t = L[k].split()
@@ -313,7 +319,7 @@ while True:
                 if new:
                     fg = FOUND.setdefault((pid, vh), {"len": n, "groups": []})
                     if grp not in fg["groups"]: fg["groups"].append(grp); x["newvs"] += 1; nvr[grp] += 1
-                EV.write(json.dumps({"r": rnd, "id": pid, "g": grp, "i": idx, "start": int(t[2]), "len": n, "I0": I0[pid], "best": len(B[pid]), "lineage": lin, "vs": vh, "new_vs": new}) + "\n")
+                EV.write(json.dumps({"r": rnd, "id": pid, "g": grp, "i": idx, "start": int(t[2]), "len": n, "I0": I0[pid], "best": len(B[pid]), "lineage": lin, "vs": vh, "new_vs": new, "src": tagof(pid, grp, idx)}) + "\n")
                 if len(prog) < len(B[pid]):
                     gg[grp] += len(B[pid]) - len(prog)
                     gain += len(B[pid]) - len(prog); imp += 1; B[pid] = prog; CUR[pid] = prog; ORIG[pid] = lin

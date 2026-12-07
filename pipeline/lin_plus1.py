@@ -15,6 +15,7 @@ WALKED, WALKED0 = rd_walked("WALKED"), rd_walked("WALKED0")
 def rd_vs(v):   # (bulmaca, değer kümesi) kimliğiyle yürünmüşler (tpu_unwalk.py yazar): program metni farklı olsa da aynı aday
     return {tuple(l.split()) for l in open(os.environ[v]) if len(l.split()) == 2} if os.environ.get(v) and os.path.exists(os.environ[v]) else set()
 WVS, WVS0 = rd_vs("WALKED_VS"), rd_vs("WALKED0_VS"); nvs = {0: 0, 1: 0}
+CPUW = rd_walked("LINW")   # CPU soyuna verilmişler (lin_walked.txt): kimliğe @c yazılır, ölçüm için (furkan 12-07: "önceki CPU ataması saptanamadı" = @p)
 def h(prog): return hashlib.md5(json.dumps(prog, separators=(",", ":")).encode()).hexdigest()[:16]
 def vs_hash(vs): return hashlib.md5(",".join(map(str, sorted(vs))).encode()).hexdigest()[:12]   # kernelde aynı tanım
 P = {r["id"]: r for r in csv.DictReader(open(sys.argv[1]))}
@@ -62,7 +63,7 @@ def choose(c):
         while pool and len(pick) < K:
             vs = max(pool, key=lambda v: min(dist(v, c0) for c0 in chosen))
             pick.append(pool.pop(vs)); chosen.append(vs)
-        out += [(f"{k}@p{i}", q) for i, q in enumerate(pick)]
+        out += [(f"{k}@{'c' if h(q) in CPUW else 'p'}{i}", q) for i, q in enumerate(pick)]
     return out
 def write(path, out):
     with open(path, "w", newline="") as fo:

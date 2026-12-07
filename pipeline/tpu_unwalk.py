@@ -102,7 +102,8 @@ def slots(inp, I0, C, cut):
             for r in csv.DictReader(open(f"{inp}{f}.csv")):
                 k = r["id"].split("@")[0]; s = r["program"] or ""
                 prog = json.loads(s) if s else None   # boş program = yeniden kurulmuş satır (program kayıp), yalnız sıra için
-                row = {"file": f, "id": k, "g": g, "i": "", "status": "never", "len": len(prog) if prog else "", "vs": vsh(k, prog) if prog and k in P else "",
+                sfx = r["id"].split("@")[1][:1] if "@" in r["id"] else ""   # lin_plus1: c = önceden CPU soyuna verilmiş, p = CPU ataması saptanamadı
+                row = {"file": f, "id": k, "g": g, "i": "", "src": sfx, "status": "never", "len": len(prog) if prog else "", "vs": vsh(k, prog) if prog and k in P else "",
                        "hash": h(prog) if prog else "", "program": s}
                 if k in I0 and (prog is None or (s not in seen and len(prog) == I0[k] + ex and valid(k, prog))):
                     i = idx[k]; idx[k] += 1; seen.add(s); row["i"] = i
@@ -131,7 +132,7 @@ for inp in sorted(glob.glob(f"{ROOT}/tpu_inputs/*/")):
         if cut is None and ver: continue   # indirme başarısız: sonraki çalıştırmada yeniden dene
     rows = slots(inp, I0, C, cut)
     with open(inp + "status.csv", "w", newline="") as fo:
-        w = csv.DictWriter(fo, fieldnames=["file", "id", "g", "i", "status", "len", "vs", "hash"], extrasaction="ignore"); w.writeheader(); w.writerows(rows)
+        w = csv.DictWriter(fo, fieldnames=["file", "id", "g", "i", "src", "status", "len", "vs", "hash"], extrasaction="ignore"); w.writeheader(); w.writerows(rows)
     # programı yeniden kurulamamış satırlar: kesilen turda sıraya konup başlamamış ilk atamaların programı iş dosyasından alınır
     known = {r["hash"] for r in rows if r["hash"]}
     extra = {"lin1": [], "lin0": []}

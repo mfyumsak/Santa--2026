@@ -199,6 +199,9 @@ CRED = {}  # (pid, grup) -> bu grubun soyundan bulunan en kısa uzunluk
 REACHED = {}  # (pid, değer kümesi hash) -> ulaşan gruplar: bilinen kümelere yeniden ulaşmalar DAHİL (oturumlar arası birleştirme için)
 FOUND = {}  # (pid, değer kümesi hash) -> {"len", "groups": bulan gruplar, bulma sırasıyla}; yalnız oturum başı arşivde olmayanlar
 EV = open(WORK / "events.jsonl", "a")
+# furkan 12-07: her deneme oturum/tur/işçi/sıra kimliğiyle; olay kaydı (events.jsonl) yalnız eşit/kısa sonuç bulan işleri yazar,
+# jobs.jsonl ise HER işi yazar: level = completed (log'da bitiş satırı) / stepped (süre dolunca öldürülen o anki iş) / assigned (başlamadı)
+JOBS = open(WORK / "jobs.jsonl", "a")
 SETS = {"all": set(P), "A": MINE, "A&L": MINE & set(SL), "A&B": MINE & set(SB), "A&L&B": MINE & set(SL) & set(SB)}
 
 def abstats():
@@ -270,13 +273,24 @@ while True:
     for s in range(jobs):
         try: logl = (d / f"log{s}.txt").read_text().split("\n")
         except Exception: logl = []
+        js = items[s::jobs]; nd = 0
         for line in logl:   # iş başına adım: prop/s x süre (verbose satırı yalnız tamamlanan işler için yazılır)
             if "prop/s" not in line: continue
             t = line.split()
             pid, _, gi = t[0].partition("#")
             if pid not in P or not gi: continue
-            try: x = acc(pid, gi[0]); x["items"] += 1; x["steps"] += int(line.split("prop/s")[1].split()[0]) * tper
+            try:
+                st = int(line.split("prop/s")[1].split()[0]) * tper; x = acc(pid, gi[0]); x["items"] += 1; x["steps"] += st
+                if nd < len(js):
+                    k0, q0, g0, i0 = js[nd]
+                    JOBS.write(json.dumps({"r": rnd, "w": s, "pos": nd, "id": k0, "g": g0, "i": i0, "start_len": len(q0), "start_vs": vs_hash(values(k0, q0)),
+                                           "I0": I0[k0], "level": "completed", "steps": int(st), "end_len": int(t[-1]), "tag_ok": t[0] == f"{k0}#{g0}{i0}"}) + "\n")
+                nd += 1
             except Exception: pass
+        for j in range(nd, len(js)):
+            k0, q0, g0, i0 = js[j]
+            JOBS.write(json.dumps({"r": rnd, "w": s, "pos": j, "id": k0, "g": g0, "i": i0, "start_len": len(q0), "start_vs": vs_hash(values(k0, q0)),
+                                   "I0": I0[k0], "level": "stepped" if j == nd else "assigned", "steps": None, "end_len": None}) + "\n")
         L = (d / f"out{s}.txt").read_text().split("\n"); k = 0
         while k < len(L):
             t = L[k].split()
@@ -312,7 +326,7 @@ while True:
                     elif pid in CUR: CUR[pid] = prog; var += 1
                 elif grp == "B" and len(prog) == len(B[pid]) + 1: SB[pid][idx] = prog
             else: k += 1
-    EV.flush(); write_out(); ab = abstats()
+    EV.flush(); JOBS.flush(); write_out(); ab = abstats()
     hist.append({"round": rnd, "tper": round(tper, 1), "items": len(items), "improved": imp, "gain": gain, "variants": var, "gain_by_group": gg, "equal_by_group": ge,
                  "new_vs_by_group": nvr, "LB_unique_gain_common": ab["sets"]["A&B"]["score"]["LB_unique_gain"], "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})
     (WORK / "history.json").write_text(json.dumps(hist, indent=1))

@@ -17,7 +17,7 @@ for kk in santa2026-dag-lns-private santa2026-dag-lns-private-2 santa2026-triwal
 # TPU kernelinde 222 işçinin tur dosyaları binlerce olabilir: yalnız özet dosyaları indir
 # --page-size 200 (2026-12-05): varsayılan 20/sayfa, binlerce çıktı dosyalı oturumda yüzlerce liste isteği = 429 istek sınırı
 mkdir -p own_santa2026-triwalk-private-tpu; timeout 600 kaggle kernels output mfurkanyumsak/santa2026-triwalk-private-tpu -p own_santa2026-triwalk-private-tpu \
-  --file-pattern '^(submission\.csv|cur\.csv|linv\.csv|history\.json|bench\.json|abstats\.json|abpuz\.csv|events\.jsonl|found_sets\.csv|reached_sets\.csv)$' --page-size 200 >/dev/null 2>&1 || true
+  --file-pattern '^(submission\.csv|cur\.csv|linv\.csv|history\.json|bench\.json|abstats\.json|abpuz\.csv|events\.jsonl|jobs\.jsonl|found_sets\.csv|reached_sets\.csv)$' --page-size 200 >/dev/null 2>&1 || true
 # 5 CPU kernelinin 0242 hız ölçümleri (Kaggle hız çarpanının paydası), yeni olanlar kalıcı arşive
 mkdir -p $ROOT/cpu_bench; for i in 0 1 2 3 4; do f=own_santa2026-triwalk-private-$i/bench.json; [ -f $f ] || continue
   h=$(md5sum < $f | cut -c1-12); [ -f $ROOT/cpu_bench/k${i}_$h.json ] || cp $f $ROOT/cpu_bench/k${i}_$h.json; done

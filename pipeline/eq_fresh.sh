@@ -56,6 +56,7 @@ PY
   rm -f $ST ;;
 push)
   [ -f $ST ] && { echo "EQFRESH: önceki tur henüz toplanmadı"; exit 0; }
+  [ -n "$(find $ROOT/cone_pending -mmin -1440 2>/dev/null)" ] && { echo "EQFRESH: bekleyen koni turu var (cone_pending), itme yok"; exit 0; }
   case "$st" in *QUEUED*|*RUNNING*) echo "EQFRESH: GPU kernel meşgul ($st)"; exit 0;; esac
   WK=$(date -u -d "last monday" +%F); [ "$(date -u +%u)" = 1 ] && WK=$(date -u +%F)
   U=$(awk -v w="$WK" '$1>=w{s+=$3} END{print s+0}' $LOG)

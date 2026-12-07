@@ -11,6 +11,10 @@ cp "$Q" $QD/cone_queries.txt; SZ=$(stat -c %s $QD/cone_queries.txt)
 st0=$(k kernels status mfurkanyumsak/santa2026-cone-gpu-private | tail -1)
 s0=$(k datasets files mfurkanyumsak/santa2026-cone-queries | awk '$1=="cone_queries.txt"{print $2}')
 case "$st0" in *QUEUED*|*RUNNING*) [ "$s0" = "$SZ" ] && RESUME=1;; esac
+# 2026-12-07: CONE WAIT ile kalan tur cone_pending'e yazılır; kernel o arada bittiyse ve sorgular aynıysa yeniden itme, çıktıyı topla.
+# eq_fresh.sh push da cone_pending varken itmez (aynı kernel; 12-07'de bekleyen koni turunun üstüne EQFRESH itildi).
+PEND=/mnt/project-files/santa2026/cone_pending
+case "$st0" in *COMPLETE*) [ -f $PEND ] && [ "$(cat $PEND)" = "$SZ" ] && [ "$s0" = "$SZ" ] && RESUME=1;; esac
 if [ "${RESUME:-0}" = 1 ]; then echo "CONE RESUME: kernel $st0, aynı sorgular, itme yok"; else
 k datasets version -p $QD -m "queries $(wc -l < $Q)" | tail -1
 for i in $(seq 1 60); do s=$(k datasets files mfurkanyumsak/santa2026-cone-queries | awk '$1=="cone_queries.txt"{print $2}'); [ "$s" = "$SZ" ] && break; sleep 15; done
@@ -22,8 +26,8 @@ case "$o" in *successfully*) ;; *) echo "CONE FAIL: push"; exit 1;; esac
 fi
 T0=$(date +%s); sleep 60
 while true; do st=$(k kernels status mfurkanyumsak/santa2026-cone-gpu-private | tail -1); case "$st" in *COMPLETE*|*ERROR*|*CANCEL*) break;; esac
-  [ $(( ($(date +%s) - T0) / 60 )) -ge ${MAXW:-100} ] && { echo "CONE WAIT: $st, ${MAXW:-100} dk doldu (sonraki çalıştırma aynı sorgularla devam eder)"; exit 3; }; sleep 120; done
-echo "$st, bekleme+çalışma $(( ($(date +%s) - T0) / 60 )) dk"
+  [ $(( ($(date +%s) - T0) / 60 )) -ge ${MAXW:-100} ] && { echo "$SZ" > $PEND; echo "CONE WAIT: $st, ${MAXW:-100} dk doldu (sonraki çalıştırma aynı sorgularla devam eder)"; exit 3; }; sleep 120; done
+rm -f $PEND; echo "$st, bekleme+çalışma $(( ($(date +%s) - T0) / 60 )) dk"
 rm -rf "$OUT"; mkdir -p "$OUT"; k kernels output mfurkanyumsak/santa2026-cone-gpu-private -p "$OUT" > /dev/null
 python3 -I - "$OUT" <<'PY'
 import json, sys, glob, os

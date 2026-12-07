@@ -29,7 +29,7 @@ T=own_santa2026-triwalk-private-tpu; if [ -f $T/history.json ]; then
   fi
 fi
 # TPU'ya verilip hiç yürünmemiş L/B başlangıçları yeniden seçilebilir olsun (walked'dan çıkar, tpu_unrun.csv'ye ekle; furkan 12-07)
-timeout 600 python3 -I $REPO/pipeline/tpu_unwalk.py 2>&1 | tail -8 || true
+timeout 1800 python3 -I $REPO/pipeline/tpu_unwalk.py 2>&1 | tail -8 || true   # kesilen turun iş dosyaları oturum başına bir kez indirilir
 cd $ROOT
 python3 merge.py data/puzzles.csv $W/merged.csv submission_best.csv $(ls own_gains.csv local_found.csv 2>/dev/null) $(find $W -name "*.csv" -size +100k ! -name merged.csv ! -name opt.csv) > $W/merge.log
 sed 's/Counter.*//' $W/merge.log

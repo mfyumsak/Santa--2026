@@ -16,7 +16,8 @@ o=$(timeout 180 kaggle kernels push -p $REPO/kaggle_tri/ktpu --accelerator TpuV5
 case "$o" in *successfully*) D=$(date -u +'%F %H:%M'); echo "$D push" >> $ROOT/tpu_log.txt; echo "TPU PUSHED"
   # bu oturuma verilen B ve L başlangıçları bir daha verilmesin. Girdinin kopyası tpu_inputs/'a: oturum arşivlenince tpu_unwalk.py
   # hiç yürünmeyenleri (events.jsonl'de sıra numarası olmayanları) walked'dan çıkarıp tpu_unrun.csv'ye yazar (furkan 2026-12-07)
-  I=$ROOT/tpu_inputs/$(echo "$D" | tr -d ':' | tr ' ' '_'); mkdir -p $I; cp $REPO/kaggle_tri/ds/lin[01].csv $I/ 2>/dev/null || true
+  I=$ROOT/tpu_inputs/$(echo "$D" | tr -d ':' | tr ' ' '_'); mkdir -p $I; cp $REPO/kaggle_tri/ds/lin.csv $REPO/kaggle_tri/ds/lin[01].csv $I/ 2>/dev/null || true
+  echo "$o" | grep -o 'version [0-9]*' | awk '{print $2}' > $I/version   # kesilen turun ham dosyaları bu sürümün çıktısından okunur
   for x in 1 0; do [ -f $REPO/kaggle_tri/ds/lin$x.csv ] && python3 -I -c "
 import csv, json, hashlib, sys
 csv.field_size_limit(1 << 30)

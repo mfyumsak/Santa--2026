@@ -76,7 +76,7 @@ with open(sys.argv[2], 'a') as f:
 # Bir TPU oturumuna verilenler lin1_walked.txt'ye yazılır (tpu_push.sh), sonraki oturum taze olanları alır.
 # Aynı geçişte L başlangıçları (lin0.csv: eşit uzunlukta, değer kümesi en farklı; lin0_walked.txt) ve arşivdeki eşit uzunluk
 # değer kümelerinin listesi (vs_seen.txt: kernel "arşive ilk kez giren değer kümesi" sayısını buna göre sayar).
-K=3 WALKED=$ROOT/lin1_walked.txt WALKED0=$ROOT/lin0_walked.txt OUT0=$DS/lin0.csv SEEN_OUT=$DS/vs_seen.txt timeout 900 python3 -I $REPO/pipeline/lin_plus1.py $ROOT/data/puzzles.csv $ROOT/submission_best.csv $DS/lin1.csv \
+K=3 WALKED=$ROOT/lin1_walked.txt WALKED0=$ROOT/lin0_walked.txt WALKED_VS=$ROOT/lin1_walked_vs.txt WALKED0_VS=$ROOT/lin0_walked_vs.txt OUT0=$DS/lin0.csv SEEN_OUT=$DS/vs_seen.txt timeout 900 python3 -I $REPO/pipeline/lin_plus1.py $ROOT/data/puzzles.csv $ROOT/submission_best.csv $DS/lin1.csv \
     $(find $W -name "*.csv" -size +100k ! -name merged.csv ! -name opt.csv ! -name lin_new.csv) $ROOT/lin_pool.csv $(ls $ROOT/local_linv.csv $ROOT/eq_alts_fresh*.csv $ROOT/tpu_unrun.csv $ROOT/tpu_sessions/*/linv.csv 2>/dev/null) | tail -1 || true
 cp $ROOT/submission_best.csv $DS/best.csv
 D0=$(timeout 60 kaggle datasets files mfurkanyumsak/santa2026-best-programs 2>/dev/null | awk '$1=="best.csv"{print $3, $4}')

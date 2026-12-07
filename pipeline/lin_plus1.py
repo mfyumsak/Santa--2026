@@ -4,7 +4,7 @@
 SEEN_OUT env: arşivde görülmüş eşit uzunluktaki değer kümelerinin özeti ("bulmaca hash" satırları); kernel "arşive ilk kez giren
 eşit uzunlukta değer kümesi" sayısını buna göre sayar. Değer kümesi = programın hesapladığı değerlerin kümesi, hash = vs_hash().
 Kullanım: python3 -I lin_plus1.py puzzles.csv best.csv out.csv kaynak1.csv ...
-  (WALKED / WALKED0 env: B / L için daha önce verilmişlerin hash listesi)"""
+  (WALKED / WALKED0 env: B / L için daha önce verilmişlerin hash listesi; WALKED_VS / WALKED0_VS: "bulmaca vs_hash" satırları)"""
 import csv, json, sys, os, hashlib
 sys.path.insert(0, "/mnt/project-files/santa2026")
 from validate import run
@@ -12,6 +12,9 @@ csv.field_size_limit(1 << 30)
 K = int(os.environ.get("K", "3"))
 def rd_walked(v): return set(open(os.environ[v]).read().split()) if os.environ.get(v) and os.path.exists(os.environ[v]) else set()
 WALKED, WALKED0 = rd_walked("WALKED"), rd_walked("WALKED0")
+def rd_vs(v):   # (bulmaca, değer kümesi) kimliğiyle yürünmüşler (tpu_unwalk.py yazar): program metni farklı olsa da aynı aday
+    return {tuple(l.split()) for l in open(os.environ[v]) if len(l.split()) == 2} if os.environ.get(v) and os.path.exists(os.environ[v]) else set()
+WVS, WVS0 = rd_vs("WALKED_VS"), rd_vs("WALKED0_VS"); nvs = {0: 0, 1: 0}
 def h(prog): return hashlib.md5(json.dumps(prog, separators=(",", ":")).encode()).hexdigest()[:16]
 def vs_hash(vs): return hashlib.md5(",".join(map(str, sorted(vs))).encode()).hexdigest()[:12]   # kernelde aynı tanım
 P = {r["id"]: r for r in csv.DictReader(open(sys.argv[1]))}
@@ -47,6 +50,7 @@ for f in sys.argv[4:]:
         vs = values(p, prog)
         if ex == 0: SEEN[k].add(vs_hash(vs))
         if h(prog) in (WALKED if ex else WALKED0): continue
+        if (k, vs_hash(vs)) in (WVS0 if ex == 0 else WVS): nvs[ex] += 1; continue
         if vs == BV[k] or vs in cand[ex][k]: continue
         cand[ex][k][vs] = prog; nin[ex] += 1
 def dist(a, b): return 1 - len(a & b) / max(1, len(a | b))
@@ -66,10 +70,10 @@ def write(path, out):
         for i, q in out: w.writerow([i, json.dumps(q, separators=(",", ":"))])
 def npz(out): return len({i.split('@')[0] for i, _ in out})
 o1 = choose(cand[1]); write(sys.argv[3], o1)
-msg = f"plus1 candidates {nin[1]} chosen {len(o1)} puzzles {npz(o1)}"
+msg = f"plus1 candidates {nin[1]} chosen {len(o1)} puzzles {npz(o1)} (walked_vs skipped {nvs[1]})"
 if os.environ.get("OUT0"):
     o0 = choose(cand[0]); write(os.environ["OUT0"], o0)
-    msg += f" | equal candidates {nin[0]} chosen {len(o0)} puzzles {npz(o0)}"
+    msg += f" | equal candidates {nin[0]} chosen {len(o0)} puzzles {npz(o0)} (walked_vs skipped {nvs[0]})"
 if os.environ.get("SEEN_OUT"):
     with open(os.environ["SEEN_OUT"], "w") as fo:
         for k in sorted(P):

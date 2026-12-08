@@ -16,7 +16,7 @@ md("""
 
 Kaggle TPU kernelimizin aynı sürücüsü (goodpjw2008'in Apache-2.0 triwalk motoru), burada Colab makinesinin işlemci çekirdeklerinde çalışır.
 
-1. **Çalışma ortamı:** Runtime > Change runtime type. İlk hücre çekirdek sayısını yazar; en çok çekirdek veren türü seç (TPU ya da GPU fark etmez, yalnız işlemci kullanılır).
+1. **Çalışma ortamı:** Runtime > Change runtime type. Yalnız işlemci kullanılır: aynı çekirdek sayısında CPU (High-RAM) TPU/GPU'dan çok daha az compute unit harcar. İlk hücre çekirdek sayısını yazar.
 2. **Kaggle anahtarı:** soldaki anahtar simgesi (Secrets) > `KAGGLE_USERNAME` ve `KAGGLE_KEY` ekle (kaggle.json'daki değerler), "Notebook access" açık olsun. Anahtar deftere yazılmaz.
 3. **Runtime > Run all.** Sekmeyi açık bırak (Pro'da arka planda çalışma yok). Her tur (~45-50 dk) sonunda sonuçlar özel `santa2026-colab-out` veri setine yüklenir; saatlik birleştirme oradan alır. Oturum kesilirse en fazla son tur kaybolur.
 """),
@@ -26,8 +26,13 @@ print("İşlemci çekirdeği:", os.cpu_count())
 print(subprocess.run("lscpu | grep -m1 'Model name'; free -g | head -2", shell=True, capture_output=True, text=True).stdout)
 """),
 code("""
+import os
 HOURS = 6.0      # koşu süresi (saat); compute unit harcamasını Colab'ın Resources panelinden izle
 GROUPS = "AH"    # A: en iyi programlardan yürüyüş, H: son değişen bulmacalara ikinci yuva (TPU'nun L/B deneyine karışmaz)
+# az çekirdekte tüm bulmacalar tek turda saatler sürer: A işleri her turda sıradaki dilimden (işçi başına 30 bulmaca, tur ~1,5 sa);
+# sonuçlar tur sonunda yüklendiği için kesilirse en fazla bir tur kaybolur
+CHUNK = 0 if (os.cpu_count() or 8) >= 64 else max(30, ((os.cpu_count() or 8) - 2) * 30)
+print("çekirdek", os.cpu_count(), "| tur başına A bulmacası", CHUNK or "hepsi")
 """),
 code("""
 !pip -q install --upgrade kaggle
@@ -76,7 +81,7 @@ print(time.strftime("%H:%M:%S"), "upload:", out.strip()[-300:], flush=True)
 code("""
 import os, subprocess, sys, shutil
 shutil.rmtree("/content/working", ignore_errors=True)
-env = dict(os.environ, SANTA_INP="/content/input", SANTA_WORK="/content/working", NOBENCH="1", GROUPS=GROUPS,
+env = dict(os.environ, SANTA_INP="/content/input", SANTA_WORK="/content/working", NOBENCH="1", TRI_GROUPS=GROUPS, CHUNK=str(CHUNK),
            BUDGET=str(HOURS * 3600), ROUND_HOOK="python3 /content/upload.py >> /content/upload.log 2>&1")
 p = subprocess.Popen([sys.executable, "/content/run.py"], env=env, cwd="/content", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 for line in p.stdout: print(line, end="", flush=True)

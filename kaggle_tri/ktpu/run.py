@@ -15,10 +15,10 @@ CFG = ["--rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 2 --T 0.2 --rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 1 --T 0.2 --rb 0.85 --deep 0.4",
        "--cap 3 --T 0.2 --rb 0.85 --deep 0.2 --pu0 0.01 --pu1 0.0005"]
-# Colab (furkan 2026-12-08): aynı sürücü SANTA_INP/SANTA_WORK, NOBENCH, GROUPS, JOBS, ROUND_HOOK ile Colab Pro çalışma ortamında da koşar;
+# Colab (furkan 2026-12-08): aynı sürücü SANTA_INP/SANTA_WORK, NOBENCH, TRI_GROUPS, JOBS, CHUNK, ROUND_HOOK ile Colab Pro çalışma ortamında da koşar;
 # Kaggle'da hiçbiri tanımlı değil, davranış aynı.
 INP = Path(os.environ.get("SANTA_INP", "/kaggle/input")); WORK = Path(os.environ.get("SANTA_WORK", "/kaggle/working")); WORK.mkdir(parents=True, exist_ok=True)
-GROUPS = os.environ.get("GROUPS", "AHLB")
+GROUPS = os.environ.get("TRI_GROUPS", "AHLB")   # bash GROUPS değişkenini yok sayar: TRI_GROUPS
 
 def pick(name, prefer=""):
     hits = sorted(INP.rglob(name))
@@ -258,6 +258,8 @@ write_out(); hist = []; rnd = 0; tper = TPER
 while True:
     remaining = BUDGET - (time.time() - T0)
     items = [(k, CUR[k], "A", 0) for k in mine if len(CUR[k]) == len(B[k])]
+    CH = int(os.environ.get("CHUNK", 0))   # Colab (az çekirdek): A işleri turda dönen CH bulmacalık dilim, tur ~1,5 sa kalsın (Kaggle: 0 = hepsi)
+    if CH and len(items) > CH: o = (rnd * CH) % len(items); items = (items + items)[o:o + CH]
     items += [(k, CUR[k], "H", 0) for k in sorted(MINE & HOT)] if "H" in GROUPS else []
     for k, qs in SL.items():   # L: hâlâ en iyiyle aynı uzunluktaki adaylar, turda bir tane (sırayla)
         act = [i for i, q in enumerate(qs) if len(q) == len(B[k])]

@@ -8,21 +8,24 @@ import csv, json, os, subprocess, random, time, hashlib
 from pathlib import Path
 csv.field_size_limit(10**9)
 SHARD = 0
-NSHARD = 1
+NSHARD = int(os.environ.get("NSHARD", 1))   # >1 yalnız yerel kısa denemede
 T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 8.3 * 3600))
-TPER = 120.0   # 2026-12-06: iki oturum da ~1,8 saatte dışarıdan kesildi; 240 sn ile tur 52 dk sürüyordu, kesilen tur boşa gidiyordu. 120 sn = ~24 dk tur
+TPER = float(os.environ.get("TPER", 120.0))   # 2026-12-06: iki oturum da ~1,8 saatte dışarıdan kesildi; 240 sn ile tur 52 dk sürüyordu, kesilen tur boşa gidiyordu. 120 sn = ~24 dk tur
 CFG = ["--rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 2 --T 0.2 --rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
        "--cap 1 --T 0.2 --rb 0.85 --deep 0.4",
        "--cap 3 --T 0.2 --rb 0.85 --deep 0.2 --pu0 0.01 --pu1 0.0005"]
-INP = Path("/kaggle/input"); WORK = Path("/kaggle/working")
+# Colab (furkan 2026-12-08): aynı sürücü SANTA_INP/SANTA_WORK, NOBENCH, GROUPS, JOBS, ROUND_HOOK ile Colab Pro çalışma ortamında da koşar;
+# Kaggle'da hiçbiri tanımlı değil, davranış aynı.
+INP = Path(os.environ.get("SANTA_INP", "/kaggle/input")); WORK = Path(os.environ.get("SANTA_WORK", "/kaggle/working")); WORK.mkdir(parents=True, exist_ok=True)
+GROUPS = os.environ.get("GROUPS", "AHLB")
 
 def pick(name, prefer=""):
     hits = sorted(INP.rglob(name))
     pref = [h for h in hits if prefer in str(h)]
     return (pref or hits)[0]
 
-PUZ = pick("puzzles.csv", "santa-2026"); SRC = pick("triwalk.cpp"); BEST = pick("best.csv", "santa2026-best-programs")
+PUZ = pick("puzzles.csv", "santa-2026"); SRC = next(iter(sorted(INP.rglob("triwalk.cpp"))), None); BEST = pick("best.csv", "santa2026-best-programs")
 print("inputs:", PUZ, SRC, BEST, flush=True)
 P = {r["id"]: r for r in csv.DictReader(open(PUZ))}
 B = {r["id"]: json.loads(r["program"]) for r in csv.DictReader(open(BEST))}
@@ -53,12 +56,13 @@ def total(): return sum(len(B[k]) for k in P)
 print("start total", total(), flush=True)
 exe = WORK / "triwalk"
 try:
+    if SRC is None: raise FileNotFoundError("triwalk.cpp yok")
     subprocess.run(["g++", "-std=c++20", "-O3", "-march=native", "-o", str(exe), str(SRC)], check=True)
 except Exception as e:   # TPU imajında derleyici yoksa: aynı kaynaktan derlenmiş statik ikili (özel dataset)
     import shutil
     print("g++ yok, statik ikili", e, flush=True)
     shutil.copy(pick("triwalk_static", "santa2026-best-programs"), exe); os.chmod(exe, 0o755)
-jobs = max(4, (os.cpu_count() or 4) - 2)
+jobs = int(os.environ.get("JOBS", 0)) or max(4, (os.cpu_count() or 4) - 2)
 print("jobs", jobs, flush=True)
 mine = [k for k in sorted(P)[SHARD::NSHARD] if len(B[k]) >= 20]
 try:
@@ -144,7 +148,8 @@ def bench():
                                 # net getiri = ek işçilerin ürettiği - ortak 112 işçinin kaybettiği
                                 "net_gain_jobs_vs_112": b["extra_total_prop_s"] - (a["first112_total_prop_s"] - b["first112_total_prop_s"])}
     (WORK / "bench.json").write_text(json.dumps(res, indent=1))
-try: bench()
+try:
+    if os.environ.get("NOBENCH") != "1": bench()
 except Exception as e: print("bench failed", e, flush=True)
 
 LINV = []
@@ -174,6 +179,8 @@ def load_starts(name, ex):
 MINE = set(mine)
 SL = load_starts(["lin0.csv", "lin.csv"], 0)   # lin.csv: CPU soy havuzunun taze dış alternatifleri (varsa)
 SB = load_starts(["lin1.csv"], 1)
+if "L" not in GROUPS: SL = {}
+if "B" not in GROUPS: SB = {}
 print("L starts", sum(map(len, SL.values())), "puzzles", len(SL), "| B starts", sum(map(len, SB.values())), "puzzles", len(SB), flush=True)
 
 def values(pid, prog):
@@ -251,7 +258,7 @@ write_out(); hist = []; rnd = 0; tper = TPER
 while True:
     remaining = BUDGET - (time.time() - T0)
     items = [(k, CUR[k], "A", 0) for k in mine if len(CUR[k]) == len(B[k])]
-    items += [(k, CUR[k], "H", 0) for k in sorted(MINE & HOT)]
+    items += [(k, CUR[k], "H", 0) for k in sorted(MINE & HOT)] if "H" in GROUPS else []
     for k, qs in SL.items():   # L: hâlâ en iyiyle aynı uzunluktaki adaylar, turda bir tane (sırayla)
         act = [i for i, q in enumerate(qs) if len(q) == len(B[k])]
         if act: i = act[rnd % len(act)]; items.append((k, qs[i], "L", i))
@@ -337,6 +344,7 @@ while True:
                  "new_vs_by_group": nvr, "LB_unique_gain_common": ab["sets"]["A&B"]["score"]["LB_unique_gain"], "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})
     (WORK / "history.json").write_text(json.dumps(hist, indent=1))
     print(hist[-1], flush=True)
+    if os.environ.get("ROUND_HOOK"): subprocess.Popen(os.environ["ROUND_HOOK"], shell=True)   # Colab: tur sonuçlarını özel veri setine yükle
     for f in d.glob("*.txt"): f.unlink()   # 222 işçinin tur dosyaları çıktıyı şişirmesin (sonuçlar events.jsonl'de)
     rnd += 1
 print("final total", total(), flush=True)

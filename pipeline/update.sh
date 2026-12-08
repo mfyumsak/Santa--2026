@@ -14,6 +14,7 @@ for q in "santa 2026" "santa-2026" "elf calculator"; do for pg in 1 2; do kaggle
 for k in $(cat dsrefs.txt); do d=ds_$(echo $k | tr / _); mkdir -p $d; timeout 180 kaggle datasets download -d $k -p $d --unzip >/dev/null 2>&1 || true; done
 # kendi gizli Kaggle LNS çalıştırmamızın son tamamlanan çıktısı
 for kk in santa2026-dag-lns-private santa2026-dag-lns-private-2 santa2026-triwalk-private-0 santa2026-triwalk-private-1 santa2026-triwalk-private-2 santa2026-triwalk-private-3 santa2026-triwalk-private-4; do mkdir -p own_$kk; timeout 300 kaggle kernels output mfurkanyumsak/$kk -p own_$kk >/dev/null 2>&1 || true; done
+mkdir -p own_colab; timeout 180 kaggle datasets download -d mfurkanyumsak/santa2026-colab-out -p own_colab --unzip >/dev/null 2>&1 || true   # Colab Pro koşusu (kaggle_tri/colab/)
 # TPU kernelinde 222 işçinin tur dosyaları binlerce olabilir: yalnız özet dosyaları indir
 # --page-size 200 (2026-12-05): varsayılan 20/sayfa, binlerce çıktı dosyalı oturumda yüzlerce liste isteği = 429 istek sınırı
 mkdir -p own_santa2026-triwalk-private-tpu; timeout 600 kaggle kernels output mfurkanyumsak/santa2026-triwalk-private-tpu -p own_santa2026-triwalk-private-tpu \

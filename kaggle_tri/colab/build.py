@@ -55,6 +55,8 @@ kaggle competitions download -c santa-2026 -p $I/santa-2026 -q
 kaggle datasets download -d $KAGGLE_USER/santa2026-best-programs -p $I/santa2026-best-programs --unzip -q
 kaggle datasets download -d goodpjw2008/santa-2026-dag-lns-programs -f triwalk.cpp -p $I/dag -q || echo "triwalk.cpp inmedi: statik ikili kullanılacak"
 (cd $I/dag && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
+rm -rf /content/prev; mkdir -p /content/prev; kaggle datasets download -d $KAGGLE_USER/santa2026-colab-out -f cur.csv -p /content/prev -q || echo "önceki Colab durumu yok (ilk koşu)"
+(cd /content/prev && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
 find $I -type f | sort
 """),
 code("%%writefile /content/run.py\n" + RUN),
@@ -81,7 +83,7 @@ print(time.strftime("%H:%M:%S"), "upload:", out.strip()[-300:], flush=True)
 code("""
 import os, subprocess, sys, shutil
 shutil.rmtree("/content/working", ignore_errors=True)
-env = dict(os.environ, SANTA_INP="/content/input", SANTA_WORK="/content/working", NOBENCH="1", TRI_GROUPS=GROUPS, CHUNK=str(CHUNK),
+env = dict(os.environ, SANTA_INP="/content/input", SANTA_WORK="/content/working", NOBENCH="1", TRI_GROUPS=GROUPS, CHUNK=str(CHUNK), CUR_EXTRA="/content/prev/cur.csv",
            BUDGET=str(HOURS * 3600), ROUND_HOOK="python3 /content/upload.py >> /content/upload.log 2>&1")
 p = subprocess.Popen([sys.executable, "/content/run.py"], env=env, cwd="/content", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 for line in p.stdout: print(line, end="", flush=True)

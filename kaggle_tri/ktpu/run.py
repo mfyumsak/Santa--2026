@@ -89,6 +89,14 @@ try:   # walking state saved by the previous run (cur.csv), used only if it is v
     print("cur.csv variants", nc, flush=True)
 except Exception as e:
     print("no cur.csv", e, flush=True)
+if os.environ.get("CUR_EXTRA") and Path(os.environ["CUR_EXTRA"]).exists():   # Colab: önceki Colab koşusunun kendi yürüyüş durumu (yeniden başlatınca kaldığı yerden)
+    nc = 0
+    for r in csv.DictReader(open(os.environ["CUR_EXTRA"])):
+        k = r["id"]
+        if k in CUR:
+            prog = json.loads(r["program"])
+            if len(prog) == len(B[k]) and prog != CUR[k] and replay(P[k], prog): CUR[k] = prog; nc += 1
+    print("CUR_EXTRA variants", nc, flush=True)
 
 def enc(pid, prog, g="A"):
     p = P[pid]; st = json.loads(p["starting_values"]); T = json.loads(p["targets"])
@@ -259,7 +267,7 @@ while True:
     remaining = BUDGET - (time.time() - T0)
     items = [(k, CUR[k], "A", 0) for k in mine if len(CUR[k]) == len(B[k])]
     CH = int(os.environ.get("CHUNK", 0))   # Colab (az çekirdek): A işleri turda dönen CH bulmacalık dilim, tur ~1,5 sa kalsın (Kaggle: 0 = hepsi)
-    if CH and len(items) > CH: o = (rnd * CH) % len(items); items = (items + items)[o:o + CH]
+    if CH and len(items) > CH: o = ((int(T0 // float(os.environ.get("CHUNK_SLOT", 5760))) + rnd) * CH) % len(items); items = (items + items)[o:o + CH]   # dilim saatle döner: yeniden başlatma aynı dilimi baştan yürümesin
     items += [(k, CUR[k], "H", 0) for k in sorted(MINE & HOT)] if "H" in GROUPS else []
     for k, qs in SL.items():   # L: hâlâ en iyiyle aynı uzunluktaki adaylar, turda bir tane (sırayla)
         act = [i for i, q in enumerate(qs) if len(q) == len(B[k])]

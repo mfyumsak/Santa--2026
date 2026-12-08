@@ -92,7 +92,7 @@ def cut_jobs(ses, ver):
         if out.get(k) != "completed" and not (out.get(k) == "stepped" and lv == "assigned"): out[k] = lv
     return out
 
-def slots(inp, I0, C, cut):
+def slots(inp, I0, C, cut, CB=None):   # CB: B işi olan tamamlanmış tur sayısı (12-08'den beri B iki turda bir; eski oturumlarda = C)
     """Kernelin load_starts sırasıyla (lin0 + lin.csv = L, lin1 = B) her satıra yuva no ve kanıt düzeyi ver."""
     out = []
     for g, files, ex in (("B", ["lin1"], 1), ("L", ["lin0", "lin"], 0)):
@@ -107,7 +107,7 @@ def slots(inp, I0, C, cut):
                        "hash": h(prog) if prog else "", "program": s}
                 if k in I0 and (prog is None or (s not in seen and len(prog) == I0[k] + ex and valid(k, prog))):
                     i = idx[k]; idx[k] += 1; seen.add(s); row["i"] = i
-                    row["status"] = "completed" if i < C else cut.get((k, g, i), "never") if cut is not None else "unknown"
+                    row["status"] = "completed" if i < (C if g == "L" or CB is None else CB) else cut.get((k, g, i), "never") if cut is not None else "unknown"
                 out.append(row)
     return out
 
@@ -123,14 +123,15 @@ for inp in sorted(glob.glob(f"{ROOT}/tpu_inputs/*/")):
     ver = open(inp + "version").read().strip() if os.path.exists(inp + "version") else ""
     nxt = next((t for t in PUSHES if t > pushed), None)
     ses = next(((t, d) for t, d in SES if t > pushed), None)
-    if nxt and (not ses or ses[0] > nxt): sname, I0, C, cut = "yok", {}, 0, {}   # sonuç gelmedi: hepsi never
+    if nxt and (not ses or ses[0] > nxt): sname, I0, C, CB, cut = "yok", {}, 0, 0, {}   # sonuç gelmedi: hepsi never
     elif not ses or not os.path.exists(f"{ses[1]}/history.json"): print("TPU UNWALK: bekliyor", name); continue
     else:
-        sname = os.path.basename(ses[1]); C = len(json.load(open(f"{ses[1]}/history.json")))
+        sname = os.path.basename(ses[1]); HH = json.load(open(f"{ses[1]}/history.json")); C = len(HH)
+        CB = sum(1 for r in HH if r.get("items_by_group", {"B": 1}).get("B", 0) > 0)   # eski oturumlar: alan yok -> her tur B
         I0 = {r["id"]: int(r["I0"]) for r in csv.DictReader(open(f"{ses[1]}/abpuz.csv"))}
         cut = cut_jobs(ses[1], ver)
         if cut is None and ver: continue   # indirme başarısız: sonraki çalıştırmada yeniden dene
-    rows = slots(inp, I0, C, cut)
+    rows = slots(inp, I0, C, cut, CB)
     with open(inp + "status.csv", "w", newline="") as fo:
         w = csv.DictWriter(fo, fieldnames=["file", "id", "g", "i", "src", "status", "len", "vs", "hash"], extrasaction="ignore"); w.writeheader(); w.writerows(rows)
     # programı yeniden kurulamamış satırlar: kesilen turda sıraya konup başlamamış ilk atamaların programı iş dosyasından alınır

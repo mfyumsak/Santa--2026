@@ -272,9 +272,11 @@ while True:
     for k, qs in SL.items():   # L: hâlâ en iyiyle aynı uzunluktaki adaylar, turda bir tane (sırayla)
         act = [i for i, q in enumerate(qs) if len(q) == len(B[k])]
         if act: i = act[rnd % len(act)]; items.append((k, qs[i], "L", i))
-    for k, qs in SB.items():   # B: en iyiden en fazla 1 uzun adaylar, turda bir tane (sırayla)
+    for k, qs in SB.items():   # B: en iyiden en fazla 1 uzun adaylar, İKİ TURDA bir tane (sırayla)
+        # furkan 12-07 kuralı: genişletilmiş B listesinin ilk gerçek koşusunda (oturum 5) yalnız-B 18,5 / 1e9 adım < yalnız-L 29,5 ve
+        # B kısaltma getirmedi -> B'nin payının bir kısmı A/L/H'ye: B yalnız çift turlarda (turlar kısalır, aynı sürede daha çok tur)
         act = [i for i, q in enumerate(qs) if len(q) <= len(B[k]) + 1]
-        if act: i = act[rnd % len(act)]; items.append((k, qs[i], "B", i))
+        if act and rnd % 2 == 0: i = act[(rnd // 2) % len(act)]; items.append((k, qs[i], "B", i))
     if not items: break
     est = len(items) * tper / jobs
     if est * 1.12 + 300 > remaining:
@@ -350,7 +352,7 @@ while True:
                 elif grp == "B" and len(prog) == len(B[pid]) + 1: SB[pid][idx] = prog
             else: k += 1
     EV.flush(); JOBS.flush(); write_out(); ab = abstats()
-    hist.append({"round": rnd, "tper": round(tper, 1), "items": len(items), "improved": imp, "gain": gain, "variants": var, "gain_by_group": gg, "equal_by_group": ge,
+    hist.append({"round": rnd, "tper": round(tper, 1), "items": len(items), "items_by_group": {g: sum(1 for it in items if it[2] == g) for g in "AHLB"}, "improved": imp, "gain": gain, "variants": var, "gain_by_group": gg, "equal_by_group": ge,
                  "new_vs_by_group": nvr, "LB_unique_gain_common": ab["sets"]["A&B"]["score"]["LB_unique_gain"], "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})
     (WORK / "history.json").write_text(json.dumps(hist, indent=1))
     print(hist[-1], flush=True)

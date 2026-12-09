@@ -18,7 +18,7 @@ CFG = ["--rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
 # Colab (furkan 2026-12-08): aynı sürücü SANTA_INP/SANTA_WORK, NOBENCH, TRI_GROUPS, JOBS, CHUNK, ROUND_HOOK ile Colab Pro çalışma ortamında da koşar;
 # Kaggle'da hiçbiri tanımlı değil, davranış aynı.
 INP = Path(os.environ.get("SANTA_INP", "/kaggle/input")); WORK = Path(os.environ.get("SANTA_WORK", "/kaggle/working")); WORK.mkdir(parents=True, exist_ok=True)
-GROUPS = os.environ.get("TRI_GROUPS", "AHLB")   # bash GROUPS değişkenini yok sayar: TRI_GROUPS
+GROUPS = os.environ.get("TRI_GROUPS", "AHL")   # bash GROUPS değişkenini yok sayar: TRI_GROUPS. furkan 2026-12-09: B kaldırıldı (6 oturumda 0 kazanç, A&B yeni küme 6,8 / 1e9 adım vs L 139); kısalan turlar A/H/L'ye gider
 
 def pick(name, prefer=""):
     hits = sorted(INP.rglob(name))

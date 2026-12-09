@@ -21,7 +21,7 @@ while read kind ref; do
 done < $ROOT/fast_sources.txt
 # kendi kernellerimizin (5 CPU triwalk + TPU) son tamamlanan çıktısından yalnız submission.csv (doğrulanmış kısalmalar):
 # kazançları 3 saatlik tam birleştirmeyi beklemeden alır (furkan 2026-12-04). TPU'nun binlerce tur dosyası indirilmez.
-for kk in santa2026-triwalk-private-0 santa2026-triwalk-private-1 santa2026-triwalk-private-2 santa2026-triwalk-private-3 santa2026-triwalk-private-4 santa2026-triwalk-private-tpu; do
+for kk in santa2026-triwalk-private-0 santa2026-triwalk-private-1 santa2026-triwalk-private-2 santa2026-triwalk-private-3 santa2026-triwalk-private-4 santa2026-triwalk-private-tpu santa2026-d2-gpu-private; do
   mkdir -p own_$kk; timeout 90 kaggle kernels output mfurkanyumsak/$kk -p own_$kk --file-pattern '^submission\.csv$' --page-size 200 >/dev/null 2>&1 || true
 done
 # Colab Pro koşusu (furkan 2026-12-08): defter her tur sonunda özel veri setine yükler (kaggle_tri/colab/)

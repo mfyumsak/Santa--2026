@@ -3,7 +3,7 @@ Kaynak: https://www.kaggle.com/code/nagendraadisesha/santa-2026-gpu-d2-lateral-r
 gpu_d2_triwalk.cu, değiştirilmeden). Fikir goodpjw2008'in "deep rebuild"i ile aynı aileden: büyük bir X değerini kümeye iki adım
 uzaklıktaki değerlerden yeniden kurmak (GPU Bloom filtresiyle).
 Bulmaca seçimi (goodpjw2008 Deep Rebuild Annealing panosu, 12-09: 100 koşu başına kazanç 150-179 boy 2,8; 100-149 1,3; 180+ ~0,2):
-150-179 iki kat, 100-149 bir kat ağırlık; yakında değişenler (hot.txt) üç kat. Sıra her oturumda saatle değişir.
+150-179 üç kat (oturum 1'den sonra; önce iki kat), 100-149 bir kat ağırlık; yakında değişenler (hot.txt) üç kat. Sıra her oturumda saatle değişir.
 Çıktı (her parçadan sonra yazılır, oturum kesilse de kalır): submission.csv (en iyi + kısalmalar), found.csv, vsets.txt, d2_log.txt."""
 import os, sys, csv, json, random, subprocess, time
 from pathlib import Path
@@ -61,7 +61,7 @@ cand = []
 for k, prog in B.items():
     n = len(prog)
     if replay(k, prog) != n: continue
-    w = 2.0 if 150 <= n < 180 else 1.0 if 100 <= n < 150 else 0.0
+    w = 3.0 if 150 <= n < 180 else 1.0 if 100 <= n < 150 else 0.0   # oturum 1 (12-09): 150-179 26 koşu 2 kazanç, 100-149 38 koşu 0
     if w == 0: continue
     if k in HOT: w *= 3
     cand.append((rng.random() ** (1.0 / w), k))   # ağırlıklı karıştırma (Efraimidis-Spirakis)

@@ -4,7 +4,7 @@
 # sığdırılıp own_gains.csv'ye yazılır (update.sh birleştirir). GPU kuyruğu 2 saati bulabildiği için iki aşama:
 #   push    : GPU kernel boştaysa sorguları yükle, kerneli başlat, eqfresh_state yaz
 #   collect : eqfresh_state varsa ve kernel bittiyse çıktıyı indir, alternatifleri üret, state'i sil
-# reseed.sh her turda önce collect, sonra push çağırır. furkan: haftada en fazla 10 sa GPU (2026-11-30); 540 dk üstünde push yok.
+# reseed.sh her turda önce collect, sonra push çağırır. furkan: haftada en fazla 10 sa GPU (2026-11-30), 30 sa (2026-12-10); 1800 dk üstünde push yok.
 set -e
 ROOT=/mnt/project-files/santa2026; REPO=$(cd "$(dirname "$0")/.." && pwd)
 ST=$ROOT/eqfresh_state; D=$ROOT/eqfresh; mkdir -p $D
@@ -58,9 +58,9 @@ push)
   [ -f $ST ] && { echo "EQFRESH: önceki tur henüz toplanmadı"; exit 0; }
   [ -n "$(find $ROOT/cone_pending -mmin -1440 2>/dev/null)" ] && { echo "EQFRESH: bekleyen koni turu var (cone_pending), itme yok"; exit 0; }
   case "$st" in *QUEUED*|*RUNNING*) echo "EQFRESH: GPU kernel meşgul ($st)"; exit 0;; esac
-  WK=$(date -u -d "last monday" +%F); [ "$(date -u +%u)" = 1 ] && WK=$(date -u +%F)
+  WK=$(date -u -d "last saturday" +%F); [ "$(date -u +%u)" = 6 ] && WK=$(date -u +%F)
   U=$(awk -v w="$WK" '$1>=w{s+=$3} END{print s+0}' $LOG)
-  [ "$(echo "$U > 540" | bc)" = 1 ] && { echo "EQFRESH SKIP: bu hafta $U dk GPU kullanıldı"; exit 0; }
+  [ "$(echo "$U > 1800" | bc)" = 1 ] && { echo "EQFRESH SKIP: bu hafta $U dk GPU kullanıldı"; exit 0; }
   # aynı tabanda EQ hamleleri büyük ölçüde aynı alternatifleri verir: günde en fazla bir tur
   L=$(awk '$4=="eqfresh"{d=$1" "$2} END{print d}' $LOG)
   [ -n "$L" ] && [ $(( $(date -u +%s) - $(date -u -d "$L" +%s) )) -lt 72000 ] && { echo "EQFRESH SKIP: son tur $L UTC (20 saat dolmadı)"; exit 0; }

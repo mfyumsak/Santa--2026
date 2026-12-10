@@ -7,7 +7,7 @@ set -e
 ROOT=/mnt/project-files/santa2026; REPO=$(cd "$(dirname "$0")/.." && pwd); W=${WORK:?}; mkdir -p $W
 PREV=$1; PALL=$2; K=${3:-2}; EQ=${4:-1}
 PZ=$ROOT/data/puzzles.csv; LOG=$ROOT/gpu_log.txt; touch $LOG
-budget() { WK=$(date -u -d "last monday" +%F); [ "$(date -u +%u)" = 1 ] && WK=$(date -u +%F)
+budget() { WK=$(date -u -d "last saturday" +%F); [ "$(date -u +%u)" = 6 ] && WK=$(date -u +%F)
   awk -v w="$WK" '$1>=w{s+=$3} END{print s+0}' $LOG; }
 cd $REPO/cone
 if [ "$PALL" = "-" ]; then cp $PREV $W/gen.csv   # hazır alternatif programlar (ör. alt_collect.py çıktısı)
@@ -16,7 +16,7 @@ python3 gen_queries.py $PZ $W/gen.csv $W/q.txt | tail -1
 split -l 5500 -d $W/q.txt $W/qpart_
 : > $W/all.txt
 for q in $W/qpart_*; do
-  U=$(budget); [ "$(echo "$U > 570" | bc)" = 1 ] && { echo "CHAIN STOP: bu hafta $U dk GPU kullanıldı"; break; }
+  U=$(budget); [ "$(echo "$U > 1800" | bc)" = 1 ] && { echo "CHAIN STOP: bu hafta $U dk GPU kullanıldı"; break; }
   n=$(basename $q)
   bash $REPO/pipeline/cone_round.sh $q $EQ $W/out_$n | grep -v "%|" | tee $W/r_$n.txt
   M=$(grep -o "GPU kernel süresi dk: [0-9.]*" $W/r_$n.txt | awk '{print $NF}'); echo "$(date -u +%F) $(date -u +%H:%M) ${M:-0} chain-$(basename $W)-$n" >> $LOG

@@ -4,7 +4,7 @@
 # Amaç: herkese açık yeni programları saatler yerine dakikalar içinde almak (eşit skorda önce gönderen önde).
 # update.sh'nin tam taramasının yerini tutmaz; o 3 saatte bir sürer. Kullanım: WORK=dir bash fast_merge.sh
 set -e
-ROOT=/mnt/project-files/santa2026; W=${WORK:?}
+ROOT=/mnt/project-files/santa2026; W=${WORK:?}; D2PUSH=$(cd "$(dirname "$0")" && pwd)/d2_push.sh
 # tam birleştirme (update.sh) çalışıyorsa çık (eq_chain/cone yalnız son saniyelerinde yazar): ikisi aynı anda submission_best.csv'ye yazmasın
 pgrep -f "pipeline/update\.sh" >/dev/null && { echo "FAST SKIP: başka bir birleştirme çalışıyor"; exit 0; }
 # 2026-12-05: eski çalışma dizinleri konteynerin disk payını doldurdu (16:40 UTC rutini "No space left"). Kardeş dizinlerden
@@ -27,6 +27,9 @@ done
 # Colab Pro koşusu (furkan 2026-12-08): defter her tur sonunda özel veri setine yükler (kaggle_tri/colab/)
 mkdir -p own_colab; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-colab-out -f submission.csv -p own_colab >/dev/null 2>&1 || true
 (cd own_colab && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
+# GPU D2 (furkan 2026-12-10 "30 sa/hafta, sürekli it"): oturum bittiyse tam çıktıyı arşivle (submission.csv bu birleştirmeye girer)
+# ve yenisini it. d2_enabled yoksa ya da bütçe dolduysa hiçbir şey yapmaz.
+WORK=$W bash $D2PUSH 2>&1 | sed 's/^/  /' || true
 cd $ROOT
 python3 merge.py data/puzzles.csv $W/merged.csv submission_best.csv $(ls own_gains.csv local_found.csv 2>/dev/null) $(find $W -name "*.csv" -size +100k ! -name merged.csv) > $W/merge.log
 NEW=$(python3 validate.py data/puzzles.csv $W/merged.csv | tail -1 | sed 's/.*score=//')

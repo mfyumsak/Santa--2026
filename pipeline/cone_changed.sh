@@ -6,9 +6,9 @@ set -e
 ROOT=/mnt/project-files/santa2026; REPO=$(cd "$(dirname "$0")/.." && pwd); W=${WORK:?}; mkdir -p $W
 PZ=$ROOT/data/puzzles.csv; LOG=$ROOT/gpu_log.txt; touch $LOG
 # haftalık bütçe (pazartesi 00:00 UTC'den beri dakikalar)
-WK=$(date -u -d "last monday" +%F 2>/dev/null); [ "$(date -u +%u)" = 1 ] && WK=$(date -u +%F)
+WK=$(date -u -d "last saturday" +%F 2>/dev/null); [ "$(date -u +%u)" = 6 ] && WK=$(date -u +%F)   # Kaggle GPU kotası cumartesi 00:00 UTC sıfırlanır
 USED=$(awk -v w="$WK" '$1>=w{s+=$3} END{print s+0}' $LOG)
-[ "$(echo "$USED > 570" | bc)" = 1 ] && { echo "CONE SKIP: bu hafta $USED dk GPU kullanıldı"; exit 0; }
+[ "$(echo "$USED > 1800" | bc)" = 1 ] && { echo "CONE SKIP: bu hafta $USED dk GPU kullanıldı"; exit 0; }
 [ -f $ROOT/eqfresh_state ] && { echo "CONE SKIP: eq_fresh GPU turu bekliyor (aynı kernel)"; exit 0; }
 cp $ROOT/submission_best.csv $W/base.csv
 [ -f $ROOT/cone_base.csv ] || cp $W/base.csv $ROOT/cone_base.csv

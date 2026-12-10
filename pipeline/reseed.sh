@@ -13,21 +13,34 @@ DS=$REPO/kaggle_tri/ds; W=${WORK:?WORK gerekli}
   done
   case "$s" in *COMPLETE*|*ERROR*|*CANCEL*) ;; *) echo "RESEED SKIP: k$k $s"; exit 0;; esac
 done
-# hot: son tohumdan beri değişen bulmacalar + yusuketogashi geçmişinde son 12 saatte kısalanlar (Apache-2.0 veri)
+# hot: son tohumdan beri değişen bulmacalar + kendi hot_log.csv geçmişimizde son 12 saatte değişenler (yusuketogashi havuzu 403, yine de denenir)
 mkdir -p $W/yh; timeout 120 kaggle datasets download -d yusuketogashi/santa-2026-frontier-history-pool -f history_changes.csv -p $W/yh >/dev/null 2>&1 || true
-python3 -I - "$DS/best.csv" "$ROOT/submission_best.csv" "$W/yh/history_changes.csv" "$DS/hot.txt" "$W" "$DS/cur.csv" <<'PY'
+python3 -I - "$DS/best.csv" "$ROOT/submission_best.csv" "$W/yh/history_changes.csv" "$DS/hot.txt" "$W" "$DS/cur.csv" "$ROOT/hot_log.csv" <<'PY'
 import csv, json, sys, os, glob, datetime
 csv.field_size_limit(1 << 30)
-old, new, hist, hotf, W, curf = sys.argv[1:7]
+old, new, hist, hotf, W, curf, hlog = sys.argv[1:8]
 O = {r["id"]: r["program"] for r in csv.DictReader(open(old))}
 N = {r["id"]: r["program"] for r in csv.DictReader(open(new))}
 hot = {k for k in N if O.get(k) != N[k]}
+# 2026-12-10: yusuketogashi geçmiş havuzu en geç 12-05'ten beri 403 (kaldırıldı), hot24 yalnız son tohumdan beri değişenlerdi.
+# Yerine kendi geçmişimiz: her tohumda değişen bulmacalar hot_log.csv'ye (ts,id) yazılır; son 12/24 saattekiler hot/hot24'e girer.
+now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+new_log = not os.path.exists(hlog)
+with open(hlog, "a", newline="") as fo:
+    w = csv.writer(fo)
+    if new_log: w.writerow(["ts", "id"])
+    w.writerows([(now, k) for k in sorted(hot)])
+LOG = [(r["ts"], r["id"]) for r in csv.DictReader(open(hlog))]
+cut12 = (datetime.datetime.utcnow() - datetime.timedelta(hours=12)).strftime("%Y-%m-%d %H:%M")
+hot |= {k for t, k in LOG if t >= cut12 and k in N}
 try:
     cut = (datetime.datetime.utcnow() - datetime.timedelta(hours=12)).strftime("%Y-%m-%d %H:%M")
     hot |= {r["id"] for r in csv.DictReader(open(hist)) if r["snapshot_utc"] >= cut and r["id"] in N}
 except Exception as e: print("history yok", e)
 open(hotf, "w").write("\n".join(sorted(hot)) + "\n"); print("hot", len(hot))
 hot24 = set(hot)
+cut24l = (datetime.datetime.utcnow() - datetime.timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
+hot24 |= {k for t, k in LOG if t >= cut24l and k in N}
 try:
     cut24 = (datetime.datetime.utcnow() - datetime.timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
     hot24 |= {r["id"] for r in csv.DictReader(open(hist)) if r["snapshot_utc"] >= cut24 and r["id"] in N}

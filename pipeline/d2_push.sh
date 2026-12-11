@@ -28,6 +28,6 @@ PLAN=${PLAN:-180}
 WK=$(date -u -d "last saturday" +%F 2>/dev/null); [ "$(date -u +%u)" = 6 ] && WK=$(date -u +%F)   # Kaggle GPU kotası cumartesi 00:00 UTC sıfırlanır
 USED=$(awk -v w="$WK" '$1>=w{s+=$3} END{print s+0}' $LOG)
 [ "$(echo "$USED + $PLAN > 1740" | bc)" = 1 ] && { echo "D2 SKIP: bu hafta ($WK'den beri) $USED dk GPU kullanıldı (+$PLAN > 1740)"; exit 0; }
-python3 $REPO/kaggle_d2/build.py >/dev/null
+PLAN=$PLAN python3 $REPO/kaggle_d2/build.py >/dev/null
 o=$(timeout 180 kaggle kernels push -p $REPO/kaggle_d2/kernel --accelerator NvidiaTeslaT4 -t $(( PLAN * 60 + 600 )) 2>&1 | tail -1); echo "$o"
 case "$o" in *successfully*) echo "$(date -u +%F) $(date -u +%H:%M) $PLAN d2-push (planlanan)" >> $LOG; echo "D2 PUSHED (bu hafta $USED+$PLAN dk)";; *) echo "D2 FAIL: push";; esac

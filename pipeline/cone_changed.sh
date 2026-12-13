@@ -10,7 +10,7 @@ WK=$(date -u -d "last saturday" +%F 2>/dev/null); [ "$(date -u +%u)" = 6 ] && WK
 USED=$(awk -v w="$WK" '$1>=w{s+=$3} END{print s+0}' $LOG)
 [ "$(echo "$USED > 1800" | bc)" = 1 ] && { echo "CONE SKIP: bu hafta $USED dk GPU kullanıldı"; exit 0; }
 [ -f $ROOT/eqfresh_state ] && { echo "CONE SKIP: eq_fresh GPU turu bekliyor (aynı kernel)"; exit 0; }
-cp $ROOT/submission_best.csv $W/base.csv
+cp ${BASE:-$ROOT/submission_best.csv} $W/base.csv   # BASE: biten bekleyen koni turunu eski tabanla toplamak için (12-13)
 [ -f $ROOT/cone_base.csv ] || cp $W/base.csv $ROOT/cone_base.csv
 python3 -I - $ROOT/cone_base.csv $W/base.csv $W/changed.csv <<'PY'
 import csv, sys

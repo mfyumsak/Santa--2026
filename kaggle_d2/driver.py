@@ -9,7 +9,8 @@ import os, sys, csv, json, random, subprocess, time
 from pathlib import Path
 csv.field_size_limit(1 << 30)
 T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 3 * 3600)); TPER = float(os.environ.get("TPER", 150)); CHUNK = int(os.environ.get("CHUNK", 4))
-INP = Path("/kaggle/input"); WORK = Path("/kaggle/working"); ENG = WORK / "d2_engine"; ENG.mkdir(parents=True, exist_ok=True)
+INP = Path(os.environ.get("D2_INP", "/kaggle/input")); WORK = Path(os.environ.get("D2_WORK", "/kaggle/working"))   # Colab defteri (colab/) bunları değiştirir
+ENG = WORK / "d2_engine"; ENG.mkdir(parents=True, exist_ok=True); HOOK = os.environ.get("D2_HOOK", "")   # her parçadan sonra (Colab: yükleme)
 LOG = open(WORK / "d2_log.txt", "a")
 def log(*a):
     s = " ".join(map(str, a)); print(s, flush=True); LOG.write(s + "\n"); LOG.flush()
@@ -114,6 +115,7 @@ while done < len(order):
         with open(WORK / "vsets.txt", "a") as f: f.write(fv.read_text())
     write_out()
     log(f"chunk {ci}: {n} puzzles in {time.time() - t1:.0f}s, total done {done}, wins {len(found)}, saved {sum(r[1] - r[2] for r in found)}")
+    if HOOK: subprocess.Popen(HOOK, shell=True)
 log("DONE puzzles", done, "wins", len(found), "saved", sum(r[1] - r[2] for r in found), "elapsed_min", round((time.time() - T0) / 60, 1))
 json.dump({"puzzles": done, "wins": len(found), "saved": sum(r[1] - r[2] for r in found), "minutes": round((time.time() - T0) / 60, 1),
            "tper": TPER, "chains": chains}, open(WORK / "d2_summary.json", "w"))

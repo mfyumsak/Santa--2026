@@ -27,6 +27,9 @@ done
 # Colab Pro koşusu (furkan 2026-12-08): defter her tur sonunda özel veri setine yükler (kaggle_tri/colab/)
 mkdir -p own_colab; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-colab-out -f submission.csv -p own_colab >/dev/null 2>&1 || true
 (cd own_colab && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
+# Colab GPU D2 (furkan 2026-12-14): defter her parçadan sonra özel veri setine yükler (kaggle_d2/colab/)
+mkdir -p own_d2colab; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab-out -f submission.csv -p own_d2colab >/dev/null 2>&1 || true
+(cd own_d2colab && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
 # GPU D2 (furkan 2026-12-10 "30 sa/hafta, sürekli it"): oturum bittiyse tam çıktıyı arşivle (submission.csv bu birleştirmeye girer)
 # ve yenisini it. d2_enabled yoksa ya da bütçe dolduysa hiçbir şey yapmaz.
 WORK=$W bash $D2PUSH 2>&1 | sed 's/^/  /' || true

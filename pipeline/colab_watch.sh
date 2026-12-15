@@ -4,7 +4,8 @@
 # STALE_MIN dakikadan eskiyse ve bu yükleme için daha önce uyarılmadıysa "COLAB D2 STALE" yazar.
 # Durum: $ROOT/colab_d2_alerted (uyarılan son yükleme zamanı). Yeni yükleme gelince kendiliğinden sıfırlanır.
 ROOT=/mnt/project-files/santa2026; ST=${ST:-$ROOT/colab_d2_alerted}
-L=$(timeout 90 kaggle datasets list --mine -s d2colab -v 2>/dev/null) || { echo "COLAB D2 CHECK FAIL"; exit 0; }
+for t in 1 2 3 4; do L=$(timeout 90 kaggle datasets list --mine -s d2colab -v 2>/dev/null) && break; L=""; [ $t -lt 4 ] && sleep 45; done   # fast_merge sonrası 429 olabiliyor
+[ -n "$L" ] || { echo "COLAB D2 CHECK FAIL"; exit 0; }
 CSVDATA="$L" python3 -I - "$ST" "${STALE_MIN:-60}" <<'PY'
 import csv, io, os, sys, datetime as dt
 st, lim = sys.argv[1], int(sys.argv[2])

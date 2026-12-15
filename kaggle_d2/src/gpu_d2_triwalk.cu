@@ -460,7 +460,7 @@ static double jaccard(vector<u64> a, vector<u64> b) {
 
 int main(int argc, char** argv) {
     string inPath, outPath, vsetPath = "/kaggle/working/gputw_vsets.txt";
-    double tper = 35.0; int chains = 12; u64 baseSeed = 7777;
+    double tper = 35.0, burst = 0.28; int chains = 12; u64 baseSeed = 7777;   // burst: mfyumsak 2026-12-15
     for (int i = 1; i < argc; i++) {
         string a = argv[i];
         if (a == "--in") inPath = argv[++i];
@@ -469,6 +469,7 @@ int main(int argc, char** argv) {
         else if (a == "--time") tper = atof(argv[++i]);
         else if (a == "--chains") chains = atoi(argv[++i]);
         else if (a == "--seed") baseSeed = atoll(argv[++i]);
+        else if (a == "--burst") burst = atof(argv[++i]);   // mfyumsak 2026-12-15: walk burst between oracle calls
     }
     GpuOracle gpu; gpu.init();
     ifstream fin(inPath); ofstream fout(outPath); ofstream fv(vsetPath);
@@ -513,7 +514,7 @@ int main(int argc, char** argv) {
                 // 1. Short CPU gpjw burst (0.28s, ZERO chkEvery hard reverts by setting cap>=4!)
                 int savedCap = E->cap;
                 E->cap = max(E->cap, 4); // bypasses chkEvery=4000 hard-revert at line 466!
-                E->run(0.28, 9999.0);
+                E->run(burst, 9999.0);
                 E->cap = savedCap;
                 if (E->cost() < lMinVS) { lMinVS = E->cost(); lMinVSet = E->curSet(); }
 

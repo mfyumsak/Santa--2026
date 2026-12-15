@@ -81,6 +81,8 @@ def write_out():
 write_out()
 
 chains = int(os.environ.get("D2_CHAINS", 0)) or max(2, os.cpu_count() or 4); done = 0; ci = 0
+# D2_BURST: CPU yürüyüş dilimi (sn) GPU çağrıları arasında; "0.28,0.12" gibi virgüllü verilirse parçalar sırayla dönüşümlü (A/B)
+BURSTS = [float(x) for x in os.environ.get("D2_BURST", "0.28").split(",")]; AB = {}
 while done < len(order):
     left = BUDGET - (time.time() - T0)
     n = min(CHUNK, len(order) - done)
@@ -93,15 +95,21 @@ while done < len(order):
             p = P[k]; st = json.loads(p["starting_values"]); tg = json.loads(p["targets"]); prog = CUR[k]
             f.write(f"P {k} {len(st)}\n" + " ".join(map(str, st)) + f"\n{len(tg)}\n" + " ".join(map(str, tg)) + "\n")
             f.write(f"{p['value_limit']} {p['registers']} {len(prog)}\n" + "".join(f"{o} {a} {b} {d}\n" for o, a, b, d in prog))
-    t1 = time.time()
+    t1 = time.time(); burst = BURSTS[(ci - 1) % len(BURSTS)]
     try:
         pr = subprocess.run([str(BIN), "--in", str(fin), "--out", str(fout), "--vset", str(fv), "--time", str(TPER), "--chains", str(chains),
-                             "--seed", str(rng.randrange(1, 10**9))], text=True, capture_output=True, timeout=n * TPER * 1.5 + 300)
+                             "--seed", str(rng.randrange(1, 10**9)), "--burst", str(burst)], text=True, capture_output=True, timeout=n * TPER * 1.5 + 300)
         err = pr.stderr
     except subprocess.TimeoutExpired as e:
         err = (e.stderr or b"").decode() if isinstance(e.stderr, bytes) else (e.stderr or ""); log("TIMEOUT chunk", ci)
+    a = AB.setdefault(str(burst), {"puzzles": 0, "gpu": 0, "acc": 0, "drop": 0, "wins": 0})
     for l in err.splitlines():
         if "[GPUTW]" in l or "SUMMARY" in l: log(l)
+        if "[GPUTW]" in l:
+            a["puzzles"] += 1
+            for kv in l.split():
+                if "=" in kv and kv.split("=")[0] in ("gpu", "acc", "drop"): a[kv.split("=")[0]] += int(kv.split("=")[1])
+    nwin0 = len(found)
     lines = fout.read_text().splitlines() if fout.exists() else []; i = 0
     while i < len(lines):
         parts = lines[i].split(); i += 1
@@ -112,10 +120,12 @@ while done < len(order):
         if replay(k, prog) == newl and newl < len(CUR[k]):
             found.append([k, len(B[k]), newl, json.dumps(prog, separators=(",", ":"))]); CUR[k] = prog
             log("WIN", k, len(B[k]), "->", newl)
+    a["wins"] += len(found) - nwin0
+    if len(BURSTS) > 1: json.dump(AB, open(WORK / "d2_ab.json", "w"))
     if fv.exists():
         with open(WORK / "vsets.txt", "a") as f: f.write(fv.read_text())
     write_out()
-    log(f"chunk {ci}: {n} puzzles in {time.time() - t1:.0f}s, total done {done}, wins {len(found)}, saved {sum(r[1] - r[2] for r in found)}")
+    log(f"chunk {ci} (burst {burst}): {n} puzzles in {time.time() - t1:.0f}s, total done {done}, wins {len(found)}, saved {sum(r[1] - r[2] for r in found)}")
     if HOOK: subprocess.Popen(HOOK, shell=True)
 log("DONE puzzles", done, "wins", len(found), "saved", sum(r[1] - r[2] for r in found), "elapsed_min", round((time.time() - T0) / 60, 1))
 json.dump({"puzzles": done, "wins": len(found), "saved": sum(r[1] - r[2] for r in found), "minutes": round((time.time() - T0) / 60, 1),

@@ -33,6 +33,7 @@ code("""
 HOURS = 6.0   # koşu süresi (saat)
 TPER = 150    # bulmaca başına saniye (Kaggle T4 ile aynı)
 CHUNK = 4     # bir motor çağrısındaki bulmaca sayısı (~10 dk)
+BURST = "0.28,0.12"   # GPU çağrıları arası CPU yürüyüş dilimi (sn); virgüllü = parçalar dönüşümlü (A/B), tek değer = sabit
 """),
 code("""
 !pip -q install --upgrade kaggle
@@ -71,7 +72,7 @@ nwin = max(0, sum(1 for _ in open(f"{W}/found.csv")) - 1) if os.path.exists(f"{W
 st = json.load(open("/content/upload_state.json")) if os.path.exists("/content/upload_state.json") else {"wins": 0, "t": 0}
 if not os.environ.get("FINAL") and nwin <= st["wins"] and time.time() - st["t"] < 1800: sys.exit(0)
 os.makedirs(O, exist_ok=True)
-for f in ["submission.csv", "found.csv", "d2_log.txt", "d2_summary.json"]:
+for f in ["submission.csv", "found.csv", "d2_log.txt", "d2_summary.json", "d2_ab.json"]:
     if os.path.exists(f"{W}/{f}"): shutil.copy(f"{W}/{f}", f"{O}/{f}")
 json.dump({"title": "santa2026 d2colab out", "id": f"{U}/santa2026-d2colab-out", "licenses": [{"name": "CC0-1.0"}]}, open(f"{O}/dataset-metadata.json", "w"))
 msg = "d2colab " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
@@ -86,7 +87,7 @@ print(time.strftime("%H:%M:%S"), "upload: wins", nwin, out.strip()[-300:], flush
 code("""
 import os, subprocess, sys, shutil
 shutil.rmtree("/content/working", ignore_errors=True); os.makedirs("/content/working")
-env = dict(os.environ, D2_INP="/content/input", D2_WORK="/content/working", BUDGET=str(HOURS * 3600), TPER=str(TPER), CHUNK=str(CHUNK),
+env = dict(os.environ, D2_INP="/content/input", D2_WORK="/content/working", BUDGET=str(HOURS * 3600), TPER=str(TPER), CHUNK=str(CHUNK), D2_BURST=BURST,
            D2_HOOK="python3 /content/upload.py >> /content/upload.log 2>&1")
 p = subprocess.Popen([sys.executable, "/content/d2_run.py"], env=env, cwd="/content", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 for line in p.stdout: print(line, end="", flush=True)

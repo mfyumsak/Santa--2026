@@ -57,7 +57,7 @@ subprocess.run(["nvcc", "-O3", f"-arch={ARCH}", "-std=c++20", "-Xcompiler", "-fo
 log("compiled", round(time.time() - T0, 1), "s")
 
 # --- bulmaca sırası ---
-rng = random.Random(int(T0))
+rng = random.Random(int(os.environ.get("D2_SEED", int(T0))))   # rent/: aynı tohum + D2_SHARD ile GPU başına ayrı dilim
 cand = []
 for k, prog in B.items():
     n = len(prog)
@@ -67,6 +67,7 @@ for k, prog in B.items():
     if k in HOT: w *= 3
     cand.append((rng.random() ** (1.0 / w), k))   # ağırlıklı karıştırma (Efraimidis-Spirakis)
 order = [k for _, k in sorted(cand, reverse=True)]
+SH, NSH = int(os.environ.get("D2_SHARD", 0)), int(os.environ.get("D2_NSHARD", 1)); order = order[SH::NSH]   # çok GPU'lu kiralık makine
 log("candidates", len(order), "hot", sum(1 for k in order if k in HOT))
 
 CUR = dict(B); found = []
@@ -79,7 +80,7 @@ def write_out():
         for r in found: w.writerow(r)
 write_out()
 
-chains = max(2, os.cpu_count() or 4); done = 0; ci = 0
+chains = int(os.environ.get("D2_CHAINS", 0)) or max(2, os.cpu_count() or 4); done = 0; ci = 0
 while done < len(order):
     left = BUDGET - (time.time() - T0)
     n = min(CHUNK, len(order) - done)

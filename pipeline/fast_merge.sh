@@ -30,6 +30,8 @@ mkdir -p own_colab; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2
 # Colab GPU D2 (furkan 2026-12-14): defter her parçadan sonra özel veri setine yükler (kaggle_d2/colab/)
 mkdir -p own_d2colab; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab-out -f submission.csv -p own_d2colab >/dev/null 2>&1 || true
 (cd own_d2colab && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
+mkdir -p own_d2colab2; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab2-out -f submission.csv -p own_d2colab2 >/dev/null 2>&1 || true   # Colab D2 oturum 2 (12-15)
+(cd own_d2colab2 && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
 mkdir -p own_d2rent; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2rent-out -f submission.csv -p own_d2rent >/dev/null 2>&1 || true   # kiralık GPU D2 (kaggle_d2/rent/)
 (cd own_d2rent && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
 # GPU D2 (furkan 2026-12-10 "30 sa/hafta, sürekli it"): oturum bittiyse tam çıktıyı arşivle (submission.csv bu birleştirmeye girer)

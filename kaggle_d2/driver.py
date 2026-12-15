@@ -5,7 +5,7 @@ uzaklıktaki değerlerden yeniden kurmak (GPU Bloom filtresiyle).
 Bulmaca seçimi (goodpjw2008 Deep Rebuild Annealing panosu, 12-09: 100 koşu başına kazanç 150-179 boy 2,8; 100-149 1,3; 180+ ~0,2):
 150-179 üç kat (oturum 1'den sonra; önce iki kat), 100-149 bir kat ağırlık; yakında değişenler (hot.txt) üç kat. Sıra her oturumda saatle değişir.
 Çıktı (her parçadan sonra yazılır, oturum kesilse de kalır): submission.csv (en iyi + kısalmalar), found.csv, vsets.txt, d2_log.txt."""
-import os, sys, csv, json, random, subprocess, time
+import os, sys, csv, json, random, subprocess, time, hashlib
 from pathlib import Path
 csv.field_size_limit(1 << 30)
 T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 3 * 3600)); TPER = float(os.environ.get("TPER", 150)); CHUNK = int(os.environ.get("CHUNK", 4))
@@ -68,6 +68,10 @@ for k, prog in B.items():
     cand.append((rng.random() ** (1.0 / w), k))   # ağırlıklı karıştırma (Efraimidis-Spirakis)
 order = [k for _, k in sorted(cand, reverse=True)]
 SH, NSH = int(os.environ.get("D2_SHARD", 0)), int(os.environ.get("D2_NSHARD", 1)); order = order[SH::NSH]   # çok GPU'lu kiralık makine
+SLOT = os.environ.get("D2_SLOT", "")   # Colab paralel oturumlar (furkan 2026-12-15): "2/2" = md5(id) % 2 == 1 olan bulmacalar;
+if SLOT:                              # tohumdan bağımsız ayrık dilim, oturumlar farklı saatte başlasa da çakışmaz
+    s_, n_ = map(int, SLOT.split("/")); order = [k for k in order if int(hashlib.md5(k.encode()).hexdigest(), 16) % n_ == s_ - 1]
+    log("slot", SLOT)
 log("candidates", len(order), "hot", sum(1 for k in order if k in HOT))
 
 CUR = dict(B); found = []

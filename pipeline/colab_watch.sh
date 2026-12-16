@@ -5,6 +5,10 @@
 # uyarılmadıysa "COLAB D2 STALE" yazar. Durum: $ROOT/colab_d2_alerted (oturum 1), colab_d2_2_alerted (oturum 2):
 # uyarılan son yükleme zamanı; yeni yükleme gelince kendiliğinden sıfırlanır. Henüz hiç yüklemesi olmayan oturum atlanır.
 ROOT=/mnt/project-files/santa2026; ST=${ST:-$ROOT/colab_d2_alerted}
+# Kapatma (furkan 2026-12-16: Colab o günün mesai bitiminden sonra Santa için çalıştırılmayacak): $ROOT/colab_off içinde
+# "YYYY-MM-DD HH:MM" (UTC) varsa o andan sonra hiç kontrol/uyarı yok, sadece OFF yazar.
+OFF=$(head -1 $ROOT/colab_off 2>/dev/null)
+if [ -n "$OFF" ] && [ "$(date -u '+%Y-%m-%d %H:%M')" \> "$OFF" ]; then echo "COLAB D2 OFF: $OFF UTC'den beri izlenmiyor"; exit 0; fi
 for t in 1 2 3 4; do L=$(timeout 90 kaggle datasets list --mine -s d2colab -v 2>/dev/null) && break; L=""; [ $t -lt 4 ] && sleep 45; done   # fast_merge sonrası 429 olabiliyor
 [ -n "$L" ] || { echo "COLAB D2 CHECK FAIL"; exit 0; }
 CSVDATA="$L" python3 -I - "$ST" "${STALE_MIN:-60}" <<'PY'

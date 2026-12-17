@@ -15,6 +15,7 @@ DS=$REPO/kaggle_tri/ds; W=${WORK:?WORK gerekli}
 done
 # hot: son tohumdan beri değişen bulmacalar + kendi hot_log.csv geçmişimizde son 12 saatte değişenler (yusuketogashi havuzu 403, yine de denenir)
 mkdir -p $W/yh; timeout 120 kaggle datasets download -d yusuketogashi/santa-2026-frontier-history-pool -f history_changes.csv -p $W/yh >/dev/null 2>&1 || true
+python3 -I "$(cd "$(dirname "$0")" && pwd)/len_targets.py" $W 2>&1 | tail -1 || true   # 2026-12-17: $ROOT/len_targets.csv (see below)
 python3 -I - "$DS/best.csv" "$ROOT/submission_best.csv" "$W/yh/history_changes.csv" "$DS/hot.txt" "$W" "$DS/cur.csv" "$ROOT/hot_log.csv" <<'PY'
 import csv, json, sys, os, glob, datetime
 csv.field_size_limit(1 << 30)
@@ -45,6 +46,21 @@ try:
     cut24 = (datetime.datetime.utcnow() - datetime.timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
     hot24 |= {r["id"] for r in csv.DictReader(open(hist)) if r["snapshot_utc"] >= cut24 and r["id"] in N}
 except Exception as e: print("history yok", e)
+# 2026-12-17: known-shorter puzzles from per-puzzle lengths other teams publish (pipeline/len_targets.py -> len_targets.csv):
+# a shorter program provably exists there. The LEN_TOP largest gaps join hot24 (kernel focus), all of them join hot.txt
+# (second slot for CPU kernels, x3 weight in the D2 driver). Gaps are recomputed against the new best, so solved ones drop out.
+try:
+    LT = []
+    for r in csv.DictReader(open("/mnt/project-files/santa2026/len_targets.csv")):
+        k = r["id"]
+        if k in N:
+            L = len(json.loads(N[k])); g = L - int(r["known"])
+            if g > 0 and L >= 20: LT.append((-g, k))
+    LT = [k for _, k in sorted(LT)]
+    top = LT[:int(os.environ.get("LEN_TOP", "30"))]
+    hot24 |= set(top); hot |= set(LT); open(hotf, "w").write("\n".join(sorted(hot)) + "\n")
+    print("len_targets", len(LT), "hot24 +", len(top), "hot", len(hot))
+except Exception as e: print("len_targets yok", e)
 open(os.path.join(os.path.dirname(hotf), "hot24.txt"), "w").write("\n".join(sorted(hot24)) + "\n"); print("hot24", len(hot24))
 # furkan 2026-12-04 ("Evet"): georgymamarin/santa-2026-two-program-lineages open_targets.csv (herkese açık; bulmacaları aile
 # tipine göre fazlalığa göre sıralar) ilk 100 bulmaca kernellerde ikinci yuva alır. Yalnız hot.txt'ye eklenir, hot24'e değil

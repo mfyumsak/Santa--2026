@@ -1,0 +1,100 @@
+"""Santa 2026: fleongg's open-source (Apache-2.0) slow-cooling engine (grand-canonical annealing over value
+sets, dataset fleongg/santa-2026-slow-cooling-engine-and-programs, gave 57 puzzles below the public frontier)
+on puzzles where another team publishes a shorter length than ours (len_targets.csv from our dataset).
+2026-12-17: triwalk found 0 of those in 2 rounds; this kernel tries a different engine on them.
+SHARD/NSHARD: slice of the target list. Start program = fleongg's independent start (starts.csv) when there is one,
+else our best. Output: submission.csv (our best + verified shorter programs), out.txt, log.txt."""
+import csv, json, os, random, subprocess, time
+from pathlib import Path
+csv.field_size_limit(10**9)
+SHARD = 0
+NSHARD = 2
+T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 2.6 * 3600))
+INP = Path("/kaggle/input"); WORK = Path("/kaggle/working")
+
+def pick(name, prefer=""):
+    hits = sorted(INP.rglob(name))
+    pref = [h for h in hits if prefer in str(h)]
+    return (pref or hits)[0]
+
+PUZ = pick("puzzles.csv", "santa-2026"); BEST = pick("best.csv", "santa2026-best-programs")
+SRC = pick("gcg.cpp", "slow-cooling"); CFG = pick("anneal.cfg", "slow-cooling")
+print("inputs:", PUZ, BEST, SRC, flush=True)
+P = {r["id"]: r for r in csv.DictReader(open(PUZ))}
+B = {r["id"]: json.loads(r["program"]) for r in csv.DictReader(open(BEST))}
+try: ST = {r["id"]: json.loads(r["program"]) for r in csv.DictReader(open(pick("starts.csv", "slow-cooling")))}
+except Exception: ST = {}
+
+def replay(p, prog):
+    R = int(p["registers"]); st = json.loads(p["starting_values"]); L = int(p["value_limit"])
+    if len(prog) > 4096: return False
+    regs = list(st) + [None] * (R - len(st)); need = set(json.loads(p["targets"])) - set(st)
+    for ins in prog:
+        if not (isinstance(ins, list) and len(ins) == 4): return False
+        op, i, j, d = ins
+        if not all(type(r) is int and 0 <= r < R for r in (i, j, d)): return False
+        a, b = regs[i], regs[j]
+        if a is None or b is None: return False
+        if op == "+": v = a + b
+        elif op == "-": v = a - b
+        elif op == "*": v = a * b
+        elif op == "/":
+            if a % b: return False
+            v = a // b
+        else: return False
+        if not 1 <= v <= L: return False
+        regs[d] = v; need.discard(v)
+    return not need
+
+assert all(replay(P[k], B[k]) for k in P), "start programs invalid"
+start_total = sum(len(B[k]) for k in P); print("start total", start_total, flush=True)
+
+# targets: known-shorter puzzles (gap recomputed against our current best), biggest gap first
+T = []
+try:
+    for r in csv.DictReader(open(pick("len_targets.csv", "santa2026-best-programs"))):
+        k = r["id"]
+        if k in B and len(B[k]) - int(r["known"]) > 0: T.append((-(len(B[k]) - int(r["known"])), -len(B[k]), k))
+except Exception as e: print("no len_targets", e, flush=True)
+T = [k for _, _, k in sorted(T)]
+try: H24 = [k for k in sorted(P) if k in set(open(pick("hot24.txt", "santa2026-best-programs")).read().split()) and len(B[k]) >= 20]
+except Exception: H24 = []
+T += [k for k in H24 if k not in T]
+threads = os.cpu_count() or 4
+mine = T[SHARD::NSHARD][:2 * threads]
+print("targets", len(T), "mine", mine, flush=True)
+
+exe = WORK / "anneal"
+subprocess.run(["g++", "-O3", "-march=native", "-std=c++20", "-pthread", str(SRC), "-o", str(exe)], check=True)
+print("compiled at", round(time.time() - T0), "s", flush=True)
+secs = max(600.0, (BUDGET - (time.time() - T0) - 2 * 200 - 300) / 2)   # 2 waves of `threads` jobs; ~120 s repair per job
+with open(WORK / "jobs.txt", "w") as f:
+    for k in mine:
+        prog = ST[k] if k in ST and replay(P[k], ST[k]) else B[k]
+        f.write(f"J {k} {secs:.0f} {random.randrange(1, 10**9)} {len(prog)}\n")
+        for op, i, j, d in prog: f.write(f"{op} {i} {j} {d}\n")
+print("secs per job", round(secs), flush=True)
+with open(WORK / "log.txt", "w") as lf:
+    subprocess.run([str(exe), "--puzzles", str(PUZ), "--best", str(BEST), "--jobs", str(WORK / "jobs.txt"),
+                    "--threads", str(threads), "--secs", f"{secs:.0f}", "--cyc", f"{secs:.0f}", "--rb", "0.5",
+                    "--cfg", str(CFG), "--out", str(WORK / "out.txt")], stdout=lf, stderr=subprocess.STDOUT,
+                   timeout=max(60, BUDGET + 1500 - (time.time() - T0)))
+print(open(WORK / "log.txt").read()[-3000:], flush=True)
+
+gain = 0
+if (WORK / "out.txt").exists():
+    L = open(WORK / "out.txt").read().split("\n"); i = 0
+    while i < len(L):
+        t = L[i].split()
+        if len(t) == 4 and t[0] == "R":
+            k, n = t[1], int(t[3]); prog = []
+            for x in L[i + 1:i + 1 + n]:
+                op, a, b, d = x.split(); prog.append([op, int(a), int(b), int(d)])
+            i += 1 + n
+            if k in P and replay(P[k], prog) and len(prog) < len(B[k]):
+                print("GAIN", k, len(B[k]), "->", len(prog), flush=True); gain += len(B[k]) - len(prog); B[k] = prog
+        else: i += 1
+with open(WORK / "submission.csv", "w", newline="") as f:
+    w = csv.writer(f); w.writerow(["id", "program"])
+    for pid in sorted(P): w.writerow([pid, json.dumps(B[pid], separators=(",", ":"))])
+print("total gain", gain, "end total", sum(len(B[k]) for k in P), "elapsed", round(time.time() - T0), flush=True)

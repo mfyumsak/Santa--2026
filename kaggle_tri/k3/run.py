@@ -7,8 +7,8 @@ else our best. Output: submission.csv (our best + verified shorter programs), ou
 import csv, json, os, random, subprocess, time
 from pathlib import Path
 csv.field_size_limit(10**9)
-SHARD = 0
-NSHARD = 2
+SHARD = 2
+NSHARD = 4
 T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 2.6 * 3600))
 INP = Path("/kaggle/input"); WORK = Path("/kaggle/working")
 
@@ -61,7 +61,10 @@ try: H24 = [k for k in sorted(P) if k in set(open(pick("hot24.txt", "santa2026-b
 except Exception: H24 = []
 T += [k for k in H24 if k not in T]
 threads = os.cpu_count() or 4
-mine = T[SHARD::NSHARD][:2 * threads]
+# half the jobs repeat the biggest gaps (wins came on 2nd tries too), half rotate through the rest each round
+TOPN = threads * NSHARD; top, rest = T[:TOPN], T[TOPN:]
+r = int(time.time() // (2.6 * 3600)); win = [rest[(r * TOPN + i) % len(rest)] for i in range(min(TOPN, len(rest)))] if rest else []
+mine = (top[SHARD::NSHARD] + win[SHARD::NSHARD])[:2 * threads]
 print("targets", len(T), "mine", mine, flush=True)
 
 exe = WORK / "anneal"

@@ -1,18 +1,15 @@
-"""Santa 2026: goodpjw2008'in açık kaynak (Apache-2.0) triwalk motoru (değer kümesi üzerinde tavlama,
-goodpjw2008/santa-2026-dag-lns-programs) bizim en iyi programlarımız üzerinde, turlar halinde.
-SHARD/NSHARD: bu kernelin aldığı bulmaca dilimi. Eşit uzunlukta farklı son durumlar (V) sonraki turda
-yürüyüşe oradan devam etmek için tutulur. Çıktı: submission.csv (yalnız doğrulanmış kısalmalar), history.json."""
-import csv, json, os, subprocess, random, time
+"""Santa 2026: fleongg's open-source (Apache-2.0) slow-cooling engine (grand-canonical annealing over value
+sets, dataset fleongg/santa-2026-slow-cooling-engine-and-programs, gave 57 puzzles below the public frontier)
+on puzzles where another team publishes a shorter length than ours (len_targets.csv from our dataset).
+2026-12-17: triwalk found 0 of those in 2 rounds; this kernel tries a different engine on them.
+SHARD/NSHARD: slice of the target list. Start program = fleongg's independent start (starts.csv) when there is one,
+else our best. Output: submission.csv (our best + verified shorter programs), out.txt, log.txt."""
+import csv, json, os, random, subprocess, time
 from pathlib import Path
 csv.field_size_limit(10**9)
-SHARD = 1
-NSHARD = 3
+SHARD = 0
+NSHARD = 4
 T0 = time.time(); BUDGET = float(os.environ.get("BUDGET", 2.6 * 3600))
-TPER = 150.0
-CFG = ["--rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
-       "--cap 2 --T 0.2 --rb 0.85 --deep 0.4 --pu0 0.02 --pu1 0.0005",
-       "--cap 1 --T 0.2 --rb 0.85 --deep 0.4",
-       "--cap 3 --T 0.2 --rb 0.85 --deep 0.2 --pu0 0.01 --pu1 0.0005"]
 INP = Path("/kaggle/input"); WORK = Path("/kaggle/working")
 
 def pick(name, prefer=""):
@@ -20,10 +17,13 @@ def pick(name, prefer=""):
     pref = [h for h in hits if prefer in str(h)]
     return (pref or hits)[0]
 
-PUZ = pick("puzzles.csv", "santa-2026"); SRC = pick("triwalk.cpp"); BEST = pick("best.csv", "santa2026-best-programs")
-print("inputs:", PUZ, SRC, BEST, flush=True)
+PUZ = pick("puzzles.csv", "santa-2026"); BEST = pick("best.csv", "santa2026-best-programs")
+SRC = pick("gcg.cpp", "slow-cooling"); CFG = pick("anneal.cfg", "slow-cooling")
+print("inputs:", PUZ, BEST, SRC, flush=True)
 P = {r["id"]: r for r in csv.DictReader(open(PUZ))}
 B = {r["id"]: json.loads(r["program"]) for r in csv.DictReader(open(BEST))}
+try: ST = {r["id"]: json.loads(r["program"]) for r in csv.DictReader(open(pick("starts.csv", "slow-cooling")))}
+except Exception: ST = {}
 
 def replay(p, prog):
     R = int(p["registers"]); st = json.loads(p["starting_values"]); L = int(p["value_limit"])
@@ -46,137 +46,58 @@ def replay(p, prog):
         regs[d] = v; need.discard(v)
     return not need
 
-assert all(replay(P[k], B[k]) for k in P), "başlangıç programları geçersiz"
-def total(): return sum(len(B[k]) for k in P)
-print("start total", total(), flush=True)
-exe = WORK / "triwalk"
-subprocess.run(["g++", "-std=c++20", "-O3", "-march=native", "-o", str(exe), str(SRC)], check=True)
-jobs = os.cpu_count() or 4
-mine = [k for k in sorted(P)[SHARD::NSHARD] if len(B[k]) >= 20]
+assert all(replay(P[k], B[k]) for k in P), "start programs invalid"
+start_total = sum(len(B[k]) for k in P); print("start total", start_total, flush=True)
+
+# targets: known-shorter puzzles (gap recomputed against our current best), biggest gap first
+T = []
 try:
-    HOT = set(open(pick("hot.txt", "santa2026-best-programs")).read().split())
-except Exception:
-    HOT = set()
-mine += [k for k in mine if k in HOT]   # programs that changed recently get a second slot per round
-try:   # 2026-11-30: whole-set rounds gave ~0 (2 in 10.6 h x 4 kernels) while hot puzzles gave 2 in 2.4 h on one kernel:
-    H24 = [k for k in sorted(P) if k in set(open(pick("hot24.txt", "santa2026-best-programs")).read().split()) and len(B[k]) >= 20]
-    if len(H24) >= 2 * NSHARD:
-        mine = H24[SHARD::NSHARD]   # only puzzles that changed in the last 24 h, sharded
-        TPER = 600.0   # 2026-11-30: 150 s on hot puzzles gave 0 in two rounds; try longer anneals
-        print("hot24 mode", len(H24), flush=True)
-except Exception as e:
-    print("no hot24.txt", e, flush=True)
-print("puzzles", len(mine), "hot", len(HOT), flush=True)
-CUR = {k: B[k] for k in mine}   # walking state (equal-length variants continue the walk)
-try:   # walking state saved by the previous run (cur.csv), used only if it is valid and as short as best
-    nc = 0
-    for r in csv.DictReader(open(pick("cur.csv", "santa2026-best-programs"))):
+    for r in csv.DictReader(open(pick("len_targets.csv", "santa2026-best-programs"))):
         k = r["id"]
-        if k in CUR:
-            prog = json.loads(r["program"])
-            if len(prog) == len(B[k]) and prog != B[k] and replay(P[k], prog): CUR[k] = prog; nc += 1
-    print("cur.csv variants", nc, flush=True)
-except Exception as e:
-    print("no cur.csv", e, flush=True)
+        if k in B and len(B[k]) - int(r["known"]) > 0: T.append((-(len(B[k]) - int(r["known"])), -len(B[k]), k))
+except Exception as e: print("no len_targets", e, flush=True)
+T = [k for _, _, k in sorted(T)]
+try: H24 = [k for k in sorted(P) if k in set(open(pick("hot24.txt", "santa2026-best-programs")).read().split()) and len(B[k]) >= 20]
+except Exception: H24 = []
+T += [k for k in H24 if k not in T]
+threads = os.cpu_count() or 4
+# half the jobs repeat the biggest gaps (wins came on 2nd tries too), half rotate through the rest each round
+TOPN = threads * NSHARD; top, rest = T[:TOPN], T[TOPN:]
+r = int(time.time() // (2.6 * 3600)); win = [rest[(r * TOPN + i) % len(rest)] for i in range(min(TOPN, len(rest)))] if rest else []
+mine = (top[SHARD::NSHARD] + win[SHARD::NSHARD])[:2 * threads]
+print("targets", len(T), "mine", mine, flush=True)
 
-ITEMS = None; LINV = []
-try:   # 2026-12-02 lineage runs (suyongan notes, 125,303: restarting the walk from a stored equal-length alternative
-       # wins 1.14% per run and 4.2% on its first run; excess >= 2 never won). lin.csv = pipeline/lin_pool.py output.
-    LIN, seenL = [], set()
-    for r in csv.DictReader(open(pick("lin.csv", "santa2026-best-programs"))):
-        k = r["id"].split("@")[0]
-        if k not in P or len(B[k]) < 20 or r["program"] in seenL: continue
-        prog = json.loads(r["program"])
-        if len(prog) == len(B[k]) and prog != B[k] and replay(P[k], prog): LIN.append((k, prog)); seenL.add(r["program"])
-    print("lineage alternatives", len(LIN), flush=True)
-    if len(LIN) >= 8 * NSHARD:
-        ITEMS = LIN[SHARD::NSHARD]; TPER = 90.0
-        print("lineage mode", len(ITEMS), flush=True)
-except Exception as e:
-    print("no lin.csv", e, flush=True)
+exe = WORK / "anneal"
+subprocess.run(["g++", "-O3", "-march=native", "-std=c++20", "-pthread", str(SRC), "-o", str(exe)], check=True)
+print("compiled at", round(time.time() - T0), "s", flush=True)
+secs = max(600.0, (BUDGET - (time.time() - T0) - 2 * 200 - 300) / 2)   # 2 waves of `threads` jobs; ~120 s repair per job
+with open(WORK / "jobs.txt", "w") as f:
+    for k in mine:
+        prog = ST[k] if k in ST and replay(P[k], ST[k]) else B[k]
+        f.write(f"J {k} {secs:.0f} {random.randrange(1, 10**9)} {len(prog)}\n")
+        for op, i, j, d in prog: f.write(f"{op} {i} {j} {d}\n")
+print("secs per job", round(secs), flush=True)
+with open(WORK / "log.txt", "w") as lf:
+    subprocess.run([str(exe), "--puzzles", str(PUZ), "--best", str(BEST), "--jobs", str(WORK / "jobs.txt"),
+                    "--threads", str(threads), "--secs", f"{secs:.0f}", "--cyc", f"{secs:.0f}", "--rb", "0.5",
+                    "--cfg", str(CFG), "--out", str(WORK / "out.txt")], stdout=lf, stderr=subprocess.STDOUT,
+                   timeout=max(60, BUDGET + 1500 - (time.time() - T0)))
+print(open(WORK / "log.txt").read()[-3000:], flush=True)
 
-def enc(pid, prog):
-    p = P[pid]; st = json.loads(p["starting_values"]); T = json.loads(p["targets"])
-    head = ["P", pid, str(len(st)), *map(str, st), str(len(T)), *map(str, T), p["value_limit"], p["registers"], str(len(prog))]
-    return " ".join(head) + "\n" + "".join(f"{o} {i} {j} {d}\n" for o, i, j, d in prog)
-
-def write_out():
-    with open(WORK / "submission.csv", "w", newline="") as f:
-        w = csv.writer(f); w.writerow(["id", "program"])
-        for pid in sorted(P): w.writerow([pid, json.dumps(B[pid], separators=(",", ":"))])
-    with open(WORK / "linv.csv", "w", newline="") as f:
-        w = csv.writer(f); w.writerow(["id", "program"])
-        for i, (pid, prog) in enumerate(LINV): w.writerow([f"{pid}@v{i}", json.dumps(prog, separators=(",", ":"))])
-    with open(WORK / "cur.csv", "w", newline="") as f:
-        w = csv.writer(f); w.writerow(["id", "program"])
-        for pid in sorted(CUR): w.writerow([pid, json.dumps(CUR[pid], separators=(",", ":"))])
-
-BENCH_PID = "scored_0242"   # 2026-12-04 Kaggle hız çarpanı (furkan): TPU kerneliyle aynı sabit bulmaca, 40 sn, 1 ve tüm işçiler
-def bench():
-    res = []
-    for W in sorted({1, jobs}):
-        d = WORK / f"bench{W}"; d.mkdir(exist_ok=True); (d / "in.txt").write_text(enc(BENCH_PID, B[BENCH_PID]))
-        t = time.time()
-        procs = [subprocess.Popen(f"{exe} --time 40 --seed {s + 1} --verbose {CFG[0]} < {d}/in.txt > {d}/out{s}.txt 2> {d}/log{s}.txt", shell=True) for s in range(W)]
-        for pr in procs: pr.wait()
-        props = []
-        for s in range(W):
-            for line in open(d / f"log{s}.txt"):
-                if "prop/s" in line:
-                    try: props.append(int(line.split("prop/s")[1].split()[0]))
-                    except Exception: pass
-        res.append({"puzzle": BENCH_PID, "len": len(B[BENCH_PID]), "workers": W, "wall_s": round(time.time() - t, 1), "per_proc_prop_s": round(sum(props) / max(1, len(props))), "total_prop_s": sum(props), "n": len(props), "cpu_count": os.cpu_count()})
-        print("bench", res[-1], flush=True)
-        for f in d.glob("out*.txt"): f.unlink()
-    (WORK / "bench.json").write_text(json.dumps(res, indent=1))
-try: bench()
-except Exception as e: print("bench failed", e, flush=True)
-
-write_out(); hist = []; rnd = 0; tper = TPER
-while True:
-    remaining = BUDGET - (time.time() - T0)
-    if ITEMS is not None: items = [(k, q) for k, q in ITEMS if len(q) == len(B[k])]   # lineage: alternatives still at excess 0
-    else: items = [(k, CUR[k]) for k in mine]
-    if not items: break
-    est = len(items) * tper / jobs
-    if est * 1.12 + 300 > remaining:
-        tper = (remaining - 600) * jobs / len(items) / 1.12
-        if tper < 15: break
-        est = len(items) * tper / jobs
-    random.shuffle(items)
-    d = WORK / f"r{rnd}"; d.mkdir(exist_ok=True); procs = []
-    for s in range(jobs):
-        (d / f"in{s}.txt").write_text("".join(enc(k, q) for k, q in items[s::jobs]))
-        cfg = CFG[(s + rnd) % len(CFG)]
-        cmd = f"{exe} --time {tper:.1f} --seed {random.randrange(1, 10**9)} --verbose {cfg} < {d}/in{s}.txt > {d}/out{s}.txt 2> {d}/log{s}.txt"
-        procs.append(subprocess.Popen(cmd, shell=True))
-    deadline = time.time() + est * 1.4 + 120
-    for pr in procs:
-        try: pr.wait(timeout=max(1, deadline - time.time()))
-        except subprocess.TimeoutExpired: pr.kill()
-    gain = imp = var = 0
-    for s in range(jobs):
-        L = (d / f"out{s}.txt").read_text().split("\n"); k = 0
-        while k < len(L):
-            t = L[k].split()
-            if len(t) == 4 and t[0] in ("R", "V") and t[1] in P:
-                pid, n = t[1], int(t[3])
-                if k + 1 + n > len(L): break
-                try: prog = [[o, int(i), int(j), int(dd)] for o, i, j, dd in (L[k + 1 + q].split() for q in range(n))]
-                except ValueError: prog = None
-                k += n + 1
-                if not prog or not replay(P[pid], prog): continue
-                if len(prog) < len(B[pid]):
-                    gain += len(B[pid]) - len(prog); imp += 1; B[pid] = prog; CUR[pid] = prog
-                    print("improved", pid, len(prog), flush=True)
-                elif len(prog) == len(B[pid]):
-                    if ITEMS is not None: LINV.append((pid, prog))   # walked alternatives: next lineage generation
-                    if pid in CUR: CUR[pid] = prog; var += 1
-            else: k += 1
-    write_out()
-    hist.append({"round": rnd, "tper": round(tper, 1), "improved": imp, "gain": gain, "variants": var, "total": total(), "elapsed_h": round((time.time() - T0) / 3600, 2)})
-    (WORK / "history.json").write_text(json.dumps(hist, indent=1))
-    print(hist[-1], flush=True)
-    for f in d.glob("in*.txt"): f.unlink()
-    rnd += 1
-print("final total", total(), flush=True)
+gain = 0
+if (WORK / "out.txt").exists():
+    L = open(WORK / "out.txt").read().split("\n"); i = 0
+    while i < len(L):
+        t = L[i].split()
+        if len(t) == 4 and t[0] == "R":
+            k, n = t[1], int(t[3]); prog = []
+            for x in L[i + 1:i + 1 + n]:
+                op, a, b, d = x.split(); prog.append([op, int(a), int(b), int(d)])
+            i += 1 + n
+            if k in P and replay(P[k], prog) and len(prog) < len(B[k]):
+                print("GAIN", k, len(B[k]), "->", len(prog), flush=True); gain += len(B[k]) - len(prog); B[k] = prog
+        else: i += 1
+with open(WORK / "submission.csv", "w", newline="") as f:
+    w = csv.writer(f); w.writerow(["id", "program"])
+    for pid in sorted(P): w.writerow([pid, json.dumps(B[pid], separators=(",", ":"))])
+print("total gain", gain, "end total", sum(len(B[k]) for k in P), "elapsed", round(time.time() - T0), flush=True)

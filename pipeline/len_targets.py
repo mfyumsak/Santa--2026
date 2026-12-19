@@ -10,9 +10,10 @@ them into hot.txt (second slot for CPU kernels, x3 weight for the D2 driver).
 
 Usage: python3 -I len_targets.py <WORK dir>     (downloads go to <WORK>/len_<owner>)
 """
-import csv, json, os, subprocess, sys
+import csv, json, os, shutil, subprocess, sys
 
 ROOT = "/mnt/project-files/santa2026"
+CACHE = os.path.join(ROOT, "len_cache")   # 2026-12-19: last good download per source (Kaggle 429 left all 5 empty once)
 csv.field_size_limit(1 << 30)
 W = sys.argv[1]
 best = {r["id"]: len(json.loads(r["program"])) for r in csv.DictReader(open(os.path.join(ROOT, "submission_best.csv")))}
@@ -23,6 +24,14 @@ for ref in refs:
     os.makedirs(d, exist_ok=True)
     subprocess.run(["timeout", "120", "kaggle", "datasets", "download", "-d", ref, "-p", d, "--unzip", "-q"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    c = os.path.join(CACHE, ref.replace("/", "_"))
+    got = [f for _, _, fs in os.walk(d) for f in fs if f.endswith(".csv")]
+    if got:   # refresh the cache with this download
+        if os.path.isdir(c): shutil.rmtree(c)
+        shutil.copytree(d, c)
+    elif os.path.isdir(c):   # download failed (rate limit, timeout): read the last good copy
+        print("len source", ref, "download failed, using cache")
+        d = c
     n = 0
     for root, _, files in os.walk(d):
         for fn in files:

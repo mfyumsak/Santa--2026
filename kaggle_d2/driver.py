@@ -120,7 +120,7 @@ while done < len(order):
         if not parts or parts[0] != "R": continue
         k, newl = parts[1], int(parts[3]); prog = []
         for _ in range(newl):
-            o, a, b, d = lines[i].split(); i += 1; prog.append([o, int(a), int(b), int(d)])
+            o, x, y, d = lines[i].split(); i += 1; prog.append([o, int(x), int(y), int(d)])   # not a/b: a is the AB stats dict
         if replay(k, prog) == newl and newl < len(CUR[k]):
             found.append([k, len(B[k]), newl, json.dumps(prog, separators=(",", ":"))]); CUR[k] = prog
             log("WIN", k, len(B[k]), "->", newl)

@@ -61,11 +61,14 @@ try: H24 = [k for k in sorted(P) if k in set(open(pick("hot24.txt", "santa2026-b
 except Exception: H24 = []
 T += [k for k in H24 if k not in T]
 threads = os.cpu_count() or 4
-# half the jobs repeat the biggest gaps (wins came on 2nd tries too), half rotate through the rest each round
-TOPN = threads * NSHARD; top, rest = T[:TOPN], T[TOPN:]
-r = int(time.time() // (2.6 * 3600)); win = [rest[(r * TOPN + i) % len(rest)] for i in range(min(TOPN, len(rest)))] if rest else []
-mine = (top[SHARD::NSHARD] + win[SHARD::NSHARD])[:2 * threads]
-print("targets", len(T), "mine", mine, flush=True)
+# 2026-12-20: least-tried first. Rounds 20-24 gave 0/160 while the 16 biggest gaps were re-run every round (start = end =
+# record), so all jobs now go to the targets with the fewest past slow-cooling jobs (slow_tried.txt "id count", built by
+# reseed.sh from the kernel logs); ties keep the biggest-gap-first order. Start = our best on even tries, fleongg's start on odd.
+try: TRIED = {a: int(b) for a, b in (l.split() for l in open(pick("slow_tried.txt", "santa2026-best-programs")) if l.strip())}
+except Exception: TRIED = {}
+T = sorted(T, key=lambda k: TRIED.get(k, 0))   # stable: gap order inside each try count
+mine = T[:2 * threads * NSHARD][SHARD::NSHARD]
+print("targets", len(T), "tried", len(TRIED), "mine", mine, flush=True)
 
 exe = WORK / "anneal"
 subprocess.run(["g++", "-O3", "-march=native", "-std=c++20", "-pthread", str(SRC), "-o", str(exe)], check=True)
@@ -73,7 +76,7 @@ print("compiled at", round(time.time() - T0), "s", flush=True)
 secs = max(600.0, (BUDGET - (time.time() - T0) - 2 * 200 - 300) / 2)   # 2 waves of `threads` jobs; ~120 s repair per job
 with open(WORK / "jobs.txt", "w") as f:
     for k in mine:
-        prog = ST[k] if k in ST and replay(P[k], ST[k]) else B[k]
+        prog = ST[k] if k in ST and TRIED.get(k, 0) % 2 == 1 and replay(P[k], ST[k]) else B[k]
         f.write(f"J {k} {secs:.0f} {random.randrange(1, 10**9)} {len(prog)}\n")
         for op, i, j, d in prog: f.write(f"{op} {i} {j} {d}\n")
 print("secs per job", round(secs), flush=True)

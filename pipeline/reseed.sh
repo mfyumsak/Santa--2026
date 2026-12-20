@@ -108,6 +108,22 @@ with open(sys.argv[2], 'a') as f:
 K=3 LINW=$ROOT/lin_walked.txt WALKED=$ROOT/lin1_walked.txt WALKED0=$ROOT/lin0_walked.txt WALKED_VS=$ROOT/lin1_walked_vs.txt WALKED0_VS=$ROOT/lin0_walked_vs.txt OUT0=$DS/lin0.csv SEEN_OUT=$DS/vs_seen.txt timeout 900 python3 -I $REPO/pipeline/lin_plus1.py $ROOT/data/puzzles.csv $ROOT/submission_best.csv $DS/lin1.csv \
     $(find $W -name "*.csv" -size +100k ! -name merged.csv ! -name opt.csv ! -name lin_new.csv) $ROOT/lin_pool.csv $(ls $ROOT/local_linv.csv $ROOT/eq_alts_fresh*.csv $ROOT/tpu_unrun.csv $ROOT/tpu_sessions/*/linv.csv 2>/dev/null) | tail -1 || true
 cp $ROOT/len_targets.csv $DS/len_targets.csv 2>/dev/null || true   # 2026-12-17: k3/k4 slow-cooling kernels read it
+# 2026-12-20: slow-cooling rotation by past tries. Each k1-k4 log line "targets N ... mine [...]" is one round's jobs; record it
+# once (key = kernel + list) in $ROOT/slow_tried.csv (ts,key,id) and ship per-puzzle counts as slow_tried.txt (least-tried first).
+python3 -I - $ROOT/slow_tried.csv $DS/slow_tried.txt $W <<'PY' || true
+import collections, csv, datetime, glob, os, re, sys
+f, out, W = sys.argv[1:4]
+rows = list(csv.reader(open(f))) if os.path.exists(f) else []
+seen = {r[1] for r in rows}; new = []; ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
+for lg in sorted(glob.glob(os.path.join(W, "own_santa2026-triwalk-private-[1-4]", "*.log"))):
+    for m in re.finditer(r"targets \d+ (?:tried \d+ )?mine (\[[^\]]*\])", open(lg, errors="ignore").read()):
+        key = os.path.basename(lg) + ":" + m.group(1)
+        if key not in seen: seen.add(key); new += [[ts, key, k] for k in re.findall(r"scored_\d+", m.group(1))]
+with open(f, "a", newline="") as fo: csv.writer(fo).writerows(new)
+C = collections.Counter(r[2] for r in rows + new)
+open(out, "w").write("".join(f"{k} {n}\n" for k, n in sorted(C.items())))
+print("slow_tried +", len(new), "jobs,", len(C), "puzzles")
+PY
 cp $ROOT/submission_best.csv $DS/best.csv
 D0=$(timeout 60 kaggle datasets files mfurkanyumsak/santa2026-best-programs 2>/dev/null | awk '$1=="best.csv"{print $3, $4}')
 timeout 300 kaggle datasets version -p $DS -m "reseed $(python3 $ROOT/validate.py $ROOT/data/puzzles.csv $DS/best.csv | tail -1 | sed 's/.*score=//')" | tail -1

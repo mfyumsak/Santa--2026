@@ -37,6 +37,22 @@ mkdir -p own_d2rent; timeout 120 kaggle datasets download -d mfurkanyumsak/santa
 # GPU D2 (furkan 2026-12-10 "30 sa/hafta, sürekli it"): oturum bittiyse tam çıktıyı arşivle (submission.csv bu birleştirmeye girer)
 # ve yenisini it. d2_enabled yoksa ya da bütçe dolduysa hiçbir şey yapmaz.
 WORK=$W bash $D2PUSH 2>&1 | sed 's/^/  /' || true
+# 2026-12-21 takım birleşmesi (Elvis GEM + swp + furkan): takım arkadaşlarının son 50 gönderiminden en iyi skorlu dosyayı
+# (bizim submission_best.csv adlı gönderimlerimiz hariç) indir; özel proje klasöründe ref ile önbelleğe al, birleştirmeye kat.
+mkdir -p team $ROOT/team_cache
+timeout 120 kaggle competitions submissions santa-2026 --format json --page-size 50 2>/dev/null > team/subs.json || true
+REF=$(python3 -I - team/subs.json <<'PY' || true
+import json, sys
+try: S = json.load(open(sys.argv[1]))
+except Exception: sys.exit()
+c = [s for s in S if s.get("status") == "SubmissionStatus.COMPLETE" and s.get("publicScore") and s.get("fileName") != "submission_best.csv"]
+if c: print(min(c, key=lambda s: float(s["publicScore"]))["ref"])
+PY
+)
+if [ -n "$REF" ]; then
+  [ -s $ROOT/team_cache/$REF.csv ] || { timeout 120 kaggle competitions submission-download $REF -p team -q >/dev/null 2>&1 && mv team/$REF.raw $ROOT/team_cache/$REF.csv; } || true
+  [ -s $ROOT/team_cache/$REF.csv ] && cp $ROOT/team_cache/$REF.csv team/team_$REF.csv || true
+fi
 cd $ROOT
 python3 merge.py data/puzzles.csv $W/merged.csv submission_best.csv $(ls own_gains.csv local_found.csv 2>/dev/null) $(find $W -name "*.csv" -size +100k ! -name merged.csv) > $W/merge.log
 NEW=$(python3 validate.py data/puzzles.csv $W/merged.csv | tail -1 | sed 's/.*score=//')

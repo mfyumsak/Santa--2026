@@ -67,13 +67,16 @@ threads = os.cpu_count() or 4
 try: TRIED = {a: int(b) for a, b in (l.split() for l in open(pick("slow_tried.txt", "santa2026-best-programs")) if l.strip())}
 except Exception: TRIED = {}
 T = sorted(T, key=lambda k: TRIED.get(k, 0))   # stable: gap order inside each try count
-mine = T[:2 * threads * NSHARD][SHARD::NSHARD]
-print("targets", len(T), "tried", len(TRIED), "mine", mine, flush=True)
+# 2026-12-21 A/B: shards 0-1 (k1, k2) run 2 waves of ~4300 s jobs, shards 2-3 (k3, k4) 1 wave of ~8600 s jobs (slower cooling;
+# fleongg ran 5760 s). Compare wins per job by kernel; the unused targets of k3/k4 stay untried for the next round.
+WAVES = 2 if SHARD < 2 else 1
+mine = T[:2 * threads * NSHARD][SHARD::NSHARD][:WAVES * threads]
+print("targets", len(T), "tried", len(TRIED), "waves", WAVES, "mine", mine, flush=True)
 
 exe = WORK / "anneal"
 subprocess.run(["g++", "-O3", "-march=native", "-std=c++20", "-pthread", str(SRC), "-o", str(exe)], check=True)
 print("compiled at", round(time.time() - T0), "s", flush=True)
-secs = max(600.0, (BUDGET - (time.time() - T0) - 2 * 200 - 300) / 2)   # 2 waves of `threads` jobs; ~120 s repair per job
+secs = max(600.0, (BUDGET - (time.time() - T0) - WAVES * 200 - 300) / WAVES)   # WAVES waves of `threads` jobs; ~120 s repair per job
 with open(WORK / "jobs.txt", "w") as f:
     for k in mine:
         prog = ST[k] if k in ST and TRIED.get(k, 0) % 2 == 1 and replay(P[k], ST[k]) else B[k]

@@ -118,7 +118,7 @@ seen = {r[1] for r in rows}; new = []; ts = datetime.datetime.now(datetime.timez
 # also sibling WORK dirs (an earlier fast merge's download), since a rate-limited `kernels output` here leaves no log (12-21 00:40)
 for lg in sorted(set(glob.glob(os.path.join(W, "own_santa2026-triwalk-private-[1-4]", "*.log"))
                      + glob.glob(os.path.join(os.path.dirname(W.rstrip("/")), "*", "own_santa2026-triwalk-private-[1-4]", "*.log")))):
-    for m in re.finditer(r"targets \d+ (?:tried \d+ )?mine (\[[^\]]*\])", open(lg, errors="ignore").read()):
+    for m in re.finditer(r"targets \d+ (?:tried \d+ )?(?:waves \d+ )?mine (\[[^\]]*\])", open(lg, errors="ignore").read()):
         key = os.path.basename(lg) + ":" + m.group(1)
         if key not in seen: seen.add(key); new += [[ts, key, k] for k in re.findall(r"scored_\d+", m.group(1))]
 with open(f, "a", newline="") as fo: csv.writer(fo).writerows(new)

@@ -115,7 +115,9 @@ import collections, csv, datetime, glob, os, re, sys
 f, out, W = sys.argv[1:4]
 rows = list(csv.reader(open(f))) if os.path.exists(f) else []
 seen = {r[1] for r in rows}; new = []; ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
-for lg in sorted(glob.glob(os.path.join(W, "own_santa2026-triwalk-private-[1-4]", "*.log"))):
+# also sibling WORK dirs (an earlier fast merge's download), since a rate-limited `kernels output` here leaves no log (12-21 00:40)
+for lg in sorted(set(glob.glob(os.path.join(W, "own_santa2026-triwalk-private-[1-4]", "*.log"))
+                     + glob.glob(os.path.join(os.path.dirname(W.rstrip("/")), "*", "own_santa2026-triwalk-private-[1-4]", "*.log")))):
     for m in re.finditer(r"targets \d+ (?:tried \d+ )?mine (\[[^\]]*\])", open(lg, errors="ignore").read()):
         key = os.path.basename(lg) + ":" + m.group(1)
         if key not in seen: seen.add(key); new += [[ts, key, k] for k in re.findall(r"scored_\d+", m.group(1))]

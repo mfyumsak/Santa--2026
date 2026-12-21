@@ -109,10 +109,14 @@ K=3 LINW=$ROOT/lin_walked.txt WALKED=$ROOT/lin1_walked.txt WALKED0=$ROOT/lin0_wa
     $(find $W -name "*.csv" -size +100k ! -name merged.csv ! -name opt.csv ! -name lin_new.csv) $ROOT/lin_pool.csv $(ls $ROOT/local_linv.csv $ROOT/eq_alts_fresh*.csv $ROOT/tpu_unrun.csv $ROOT/tpu_sessions/*/linv.csv 2>/dev/null) | tail -1 || true
 cp $ROOT/len_targets.csv $DS/len_targets.csv 2>/dev/null || true   # 2026-12-17: k3/k4 slow-cooling kernels read it
 # 2026-12-20: slow-cooling rotation by past tries. Each k1-k4 log line "targets N ... mine [...]" is one round's jobs; record it
-# once (key = kernel + list) in $ROOT/slow_tried.csv (ts,key,id) and ship per-puzzle counts as slow_tried.txt (least-tried first).
-python3 -I - $ROOT/slow_tried.csv $DS/slow_tried.txt $W <<'PY' || true
-import collections, csv, datetime, glob, os, re, sys
-f, out, W = sys.argv[1:4]
+# once (key = kernel + list) in $ROOT/slow_tried.csv (ts,key,id,len) and ship per-puzzle counts as slow_tried.txt (least-tried first).
+# 2026-12-21 team merge: a try counts only while the puzzle's best program still has the length it had then (len column), so a
+# puzzle whose program changed (teammate file, own gain) is fresh again. Rows before 12-21 16:29 were backfilled from the 124,130 file.
+python3 -I - $ROOT/slow_tried.csv $DS/slow_tried.txt $W $ROOT/submission_best.csv <<'PY' || true
+import collections, csv, datetime, glob, json, os, re, sys
+f, out, W, best = sys.argv[1:5]
+csv.field_size_limit(10**8)
+L = {r["id"]: len(json.loads(r["program"])) for r in csv.DictReader(open(best))}
 rows = list(csv.reader(open(f))) if os.path.exists(f) else []
 seen = {r[1] for r in rows}; new = []; ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
 # also sibling WORK dirs (an earlier fast merge's download), since a rate-limited `kernels output` here leaves no log (12-21 00:40)
@@ -120,11 +124,12 @@ for lg in sorted(set(glob.glob(os.path.join(W, "own_santa2026-triwalk-private-[1
                      + glob.glob(os.path.join(os.path.dirname(W.rstrip("/")), "*", "own_santa2026-triwalk-private-[1-4]", "*.log")))):
     for m in re.finditer(r"targets \d+ (?:tried \d+ )?(?:waves \d+ )?mine (\[[^\]]*\])", open(lg, errors="ignore").read()):
         key = os.path.basename(lg) + ":" + m.group(1)
-        if key not in seen: seen.add(key); new += [[ts, key, k] for k in re.findall(r"scored_\d+", m.group(1))]
+        if key not in seen: seen.add(key); new += [[ts, key, k, L.get(k, "")] for k in re.findall(r"scored_\d+", m.group(1))]
 with open(f, "a", newline="") as fo: csv.writer(fo).writerows(new)
-C = collections.Counter(r[2] for r in rows + new)
+A = collections.Counter(r[2] for r in rows + new)
+C = collections.Counter(r[2] for r in rows + new if len(r) > 3 and str(r[3]) == str(L.get(r[2], "")))
 open(out, "w").write("".join(f"{k} {n}\n" for k, n in sorted(C.items())))
-print("slow_tried +", len(new), "jobs,", len(C), "puzzles")
+print("slow_tried +", len(new), "jobs,", len(C), "puzzles counted on the current program,", len(A) - len(C), "reset by a changed program")
 PY
 cp $ROOT/submission_best.csv $DS/best.csv
 D0=$(timeout 60 kaggle datasets files mfurkanyumsak/santa2026-best-programs 2>/dev/null | awk '$1=="best.csv"{print $3, $4}')

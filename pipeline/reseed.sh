@@ -113,7 +113,7 @@ cp $ROOT/len_targets.csv $DS/len_targets.csv 2>/dev/null || true   # 2026-12-17:
 # 2026-12-21 team merge: a try counts only while the puzzle's best program still has the length it had then (len column), so a
 # puzzle whose program changed (teammate file, own gain) is fresh again. Rows before 12-21 16:29 were backfilled from the 124,130 file.
 python3 -I - $ROOT/slow_tried.csv $DS/slow_tried.txt $W $ROOT/submission_best.csv <<'PY' || true
-import collections, csv, datetime, glob, json, os, re, sys
+import collections, csv, datetime, glob, hashlib, json, os, re, sys
 f, out, W, best = sys.argv[1:5]
 csv.field_size_limit(10**8)
 L = {r["id"]: len(json.loads(r["program"])) for r in csv.DictReader(open(best))}
@@ -122,8 +122,11 @@ seen = {r[1] for r in rows}; new = []; ts = datetime.datetime.now(datetime.timez
 # also sibling WORK dirs (an earlier fast merge's download), since a rate-limited `kernels output` here leaves no log (12-21 00:40)
 for lg in sorted(set(glob.glob(os.path.join(W, "own_santa2026-triwalk-private-[1-4]", "*.log"))
                      + glob.glob(os.path.join(os.path.dirname(W.rstrip("/")), "*", "own_santa2026-triwalk-private-[1-4]", "*.log")))):
+    if os.path.getmtime(lg) < 1797977700: continue  # logs on disk before the hash key (2026-12-22 22:15 UTC) were logged by hand
     for m in re.finditer(r"targets \d+ (?:tried \d+ )?(?:waves \d+ )?mine (\[[^\]]*\])", open(lg, errors="ignore").read()):
-        key = os.path.basename(lg) + ":" + m.group(1)
+        # 2026-12-22: + log hash, so a later round with the same target list counts again (identical lists were skipped,
+        # which froze the least-tried picks on the same 24 puzzles in rounds 34-39); the same log downloaded twice stays one key.
+        key = os.path.basename(lg) + ":" + m.group(1) + ":" + hashlib.md5(open(lg, "rb").read()).hexdigest()[:10]
         if key not in seen: seen.add(key); new += [[ts, key, k, L.get(k, "")] for k in re.findall(r"scored_\d+", m.group(1))]
 with open(f, "a", newline="") as fo: csv.writer(fo).writerows(new)
 A = collections.Counter(r[2] for r in rows + new)
@@ -132,8 +135,12 @@ open(out, "w").write("".join(f"{k} {n}\n" for k, n in sorted(C.items())))
 print("slow_tried +", len(new), "jobs,", len(C), "puzzles counted on the current program,", len(A) - len(C), "reset by a changed program")
 PY
 cp $ROOT/submission_best.csv $DS/best.csv
-D0=$(timeout 60 kaggle datasets files mfurkanyumsak/santa2026-best-programs 2>/dev/null | awk '$1=="best.csv"{print $3, $4}')
-timeout 300 kaggle datasets version -p $DS -m "reseed $(python3 $ROOT/validate.py $ROOT/data/puzzles.csv $DS/best.csv | tail -1 | sed 's/.*score=//')" | tail -1
+# 2026-12-22: under Kaggle 429s the D0 listing came back empty and CreateDatasetVersion failed, yet the old file date
+# (non-empty, != "") passed the check below, so rounds 34-39 were pushed on the stale 123,975 dataset. Now both must succeed.
+D0=""; for i in 1 2 3; do D0=$(timeout 60 kaggle datasets files mfurkanyumsak/santa2026-best-programs </dev/null 2>/dev/null | awk '$1=="best.csv"{print $3, $4}'); [ -n "$D0" ] && break; sleep 30; done
+[ -n "$D0" ] || { echo "RESEED FAIL: dataset listesi alınamadı (429)"; exit 1; }
+vo=$(timeout 300 kaggle datasets version -p $DS -m "reseed $(python3 $ROOT/validate.py $ROOT/data/puzzles.csv $DS/best.csv | tail -1 | sed 's/.*score=//')" </dev/null 2>&1 | tail -1); echo "$vo"
+case "$vo" in *429*|*rror*|*"rate limited"*|"") echo "RESEED FAIL: dataset sürümü oluşturulamadı"; exit 1;; esac
 for i in $(seq 1 60); do
   s=$(timeout 60 kaggle datasets files mfurkanyumsak/santa2026-best-programs 2>/dev/null | awk '$1=="best.csv"{print $3, $4}')
   [ -n "$s" ] && [ "$s" != "$D0" ] && break; sleep 15

@@ -4,7 +4,8 @@
 set -e
 Q=$1; EQ=${2:-0}; OUT=$3
 REPO=$(cd "$(dirname "$0")/.." && pwd); QD=$REPO/kaggle_cone/qds
-k() { for t in 1 2 3 4 5 6 7 8 9 10; do o=$(timeout 120 kaggle "$@" 2>&1); case "$o" in *"rate limited"*) sleep 60;; *) break;; esac; done; echo "$o"; }
+# 2026-12-22: 429 fırtınasında 10x60 sn deneme x 60 döngü saatlerce Kaggle'ı dövdü; artık 3 deneme, sorgu beklemesi 429'da bırakır.
+k() { for t in 1 2 3; do o=$(timeout 120 kaggle "$@" </dev/null 2>&1); case "$o" in *"rate limited"*) sleep 60;; *) break;; esac; done; echo "$o"; }
 cp "$Q" $QD/cone_queries.txt; SZ=$(stat -c %s $QD/cone_queries.txt)
 # 2026-12-05: kernel aynı sorgularla zaten kuyrukta/çalışıyorsa yeniden itme (itmek kuyruğun sonuna atar), yalnız bekle ve topla.
 # Kaggle GPU kuyruğu saatlerce sürebilir; harness arka plan işi 2 saatte kesildiği için bekleme MAXW dakikayla sınırlı (CONE WAIT).
@@ -17,7 +18,8 @@ PEND=/mnt/project-files/santa2026/cone_pending
 case "$st0" in *COMPLETE*) [ -f $PEND ] && [ "$(cat $PEND)" = "$SZ" ] && [ "$s0" = "$SZ" ] && RESUME=1;; esac
 if [ "${RESUME:-0}" = 1 ]; then echo "CONE RESUME: kernel $st0, aynı sorgular, itme yok"; else
 k datasets version -p $QD -m "queries $(wc -l < $Q)" | tail -1
-for i in $(seq 1 60); do s=$(k datasets files mfurkanyumsak/santa2026-cone-queries | awk '$1=="cone_queries.txt"{print $2}'); [ "$s" = "$SZ" ] && break; sleep 15; done
+for i in $(seq 1 60); do o=$(k datasets files mfurkanyumsak/santa2026-cone-queries); case "$o" in *"rate limited"*) echo "CONE FAIL: Kaggle 429"; exit 1;; esac
+  s=$(echo "$o" | awk '$1=="cone_queries.txt"{print $2}'); [ "$s" = "$SZ" ] && break; sleep 15; done
 [ "$s" = "$SZ" ] || { echo "CONE FAIL: sorgu dataset'i hazır değil"; exit 1; }
 sed -i "s/^ALLOW_EQ = \"[01]\"/ALLOW_EQ = \"$EQ\"/" $REPO/kaggle_cone/run.py
 o=$(k kernels push -p $REPO/kaggle_cone --accelerator NvidiaTeslaT4 -t 3600 | tail -1); echo "$o"

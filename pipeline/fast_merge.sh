@@ -12,35 +12,40 @@ pgrep -f "pipeline/update\.sh" >/dev/null && { echo "FAST SKIP: başka bir birle
 P=$(dirname "$W"); find "$P" -maxdepth 1 -type d -name 'fast_*' -mmin +180 -exec rm -r {} + 2>/dev/null || true
 find "$P" -maxdepth 1 -type d \( -name 'light_*' -o -name 'full_*' -o -name 'lb_*' \) -mmin +720 -exec rm -r {} + 2>/dev/null || true
 mkdir -p $W; cd $W
+# 2026-12-22: Kaggle 429'ları. Arka arkaya 3 adet 429 görülürse bu saatin kalan Kaggle indirmeleri atlanır (sınırı uzatmamak için).
+N429=0
+kg() { [ $N429 -ge 3 ] && return 0; local out; out=$(timeout ${KT:-120} kaggle "$@" </dev/null 2>&1) || true
+  if echo "$out" | grep -qE "429|rate limited"; then N429=$((N429+1)); else N429=0; fi; return 0; }
 while read kind ref; do
   [ -z "$ref" ] && continue; d=$(echo $ref | tr / _)
   case $kind in
-    k) mkdir -p k_$d; timeout 120 kaggle kernels output $ref -p k_$d >/dev/null 2>&1 || true;;
-    d) mkdir -p d_$d; timeout 180 kaggle datasets download -d $ref -p d_$d --unzip >/dev/null 2>&1 || true;;
+    k) mkdir -p k_$d; kg kernels output $ref -p k_$d;;
+    d) mkdir -p d_$d; KT=180 kg datasets download -d $ref -p d_$d --unzip;;
   esac
 done < $ROOT/fast_sources.txt
 # kendi kernellerimizin (5 CPU triwalk + TPU) son tamamlanan çıktısından yalnız submission.csv (doğrulanmış kısalmalar):
 # kazançları 3 saatlik tam birleştirmeyi beklemeden alır (furkan 2026-12-04). TPU'nun binlerce tur dosyası indirilmez.
 for kk in santa2026-triwalk-private-0 santa2026-triwalk-private-1 santa2026-triwalk-private-2 santa2026-triwalk-private-3 santa2026-triwalk-private-4 santa2026-triwalk-private-tpu santa2026-d2-gpu-private; do
-  mkdir -p own_$kk; timeout 90 kaggle kernels output mfurkanyumsak/$kk -p own_$kk --file-pattern '^submission\.csv$' --page-size 200 >/dev/null 2>&1 || true
+  mkdir -p own_$kk; KT=90 kg kernels output mfurkanyumsak/$kk -p own_$kk --file-pattern '^submission\.csv$' --page-size 200
 done
 # Colab Pro koşusu (furkan 2026-12-08): defter her tur sonunda özel veri setine yükler (kaggle_tri/colab/)
-mkdir -p own_colab; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-colab-out -f submission.csv -p own_colab >/dev/null 2>&1 || true
-(cd own_colab && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): mkdir -p own_colab; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-colab-out -f submission.csv -p own_colab >/dev/null 2>&1 || true
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): (cd own_colab && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
 # Colab GPU D2 (furkan 2026-12-14): defter her parçadan sonra özel veri setine yükler (kaggle_d2/colab/)
-mkdir -p own_d2colab; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab-out -f submission.csv -p own_d2colab >/dev/null 2>&1 || true
-(cd own_d2colab && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
-mkdir -p own_d2colab2; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab2-out -f submission.csv -p own_d2colab2 >/dev/null 2>&1 || true   # Colab D2 oturum 2 (12-15)
-(cd own_d2colab2 && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
-mkdir -p own_d2rent; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2rent-out -f submission.csv -p own_d2rent >/dev/null 2>&1 || true   # kiralık GPU D2 (kaggle_d2/rent/)
-(cd own_d2rent && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): mkdir -p own_d2colab; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab-out -f submission.csv -p own_d2colab >/dev/null 2>&1 || true
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): (cd own_d2colab && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): mkdir -p own_d2colab2; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab2-out -f submission.csv -p own_d2colab2 >/dev/null 2>&1 || true   # Colab D2 oturum 2 (12-15)
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): (cd own_d2colab2 && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): mkdir -p own_d2rent; timeout 120 kaggle datasets download -d mfurkanyumsak/santa2026-d2rent-out -f submission.csv -p own_d2rent >/dev/null 2>&1 || true   # kiralık GPU D2 (kaggle_d2/rent/)
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): (cd own_d2rent && for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" && rm "$z"; done; true)
 # GPU D2 (furkan 2026-12-10 "30 sa/hafta, sürekli it"): oturum bittiyse tam çıktıyı arşivle (submission.csv bu birleştirmeye girer)
 # ve yenisini it. d2_enabled yoksa ya da bütçe dolduysa hiçbir şey yapmaz.
 WORK=$W bash $D2PUSH 2>&1 | sed 's/^/  /' || true
 # 2026-12-21 takım birleşmesi (Elvis GEM + swp + furkan): takım arkadaşlarının son 50 gönderiminden en iyi skorlu dosyayı
 # (bizim submission_best.csv adlı gönderimlerimiz hariç) indir; özel proje klasöründe ref ile önbelleğe al, birleştirmeye kat.
 mkdir -p team $ROOT/team_cache
-timeout 120 kaggle competitions submissions santa-2026 --format json --page-size 50 2>/dev/null > team/subs.json || true
+[ $N429 -ge 3 ] || timeout 120 kaggle competitions submissions santa-2026 --format json --page-size 50 </dev/null 2>/dev/null > team/subs.json || true
+[ $N429 -ge 3 ] && echo "FAST RATE-LIMITED: Kaggle 429, bu saatin kalan indirmeleri atlandı" || true
 REF=$(python3 -I - team/subs.json <<'PY' || true
 import json, sys
 try: S = json.load(open(sys.argv[1]))

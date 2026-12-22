@@ -6,18 +6,50 @@ ROOT=/mnt/project-files/santa2026
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 W=${WORK:-/tmp/santa_pub}; mkdir -p $W
 cd $W
+# 2026-12-22: Kaggle 429'ları (12-21 23:30'dan beri her uç nokta) yüzünden indirmeler değişmeyen kaynakları tekrar indirmiyor.
+# Liste çağrısındaki lastRunTime / lastUpdated damgası önbellektekiyle aynıysa dosyalar yerel önbellekten ($C) kopyalanır.
+# Arka arkaya 3 adet 429 görülürse bu turun kalan indirmeleri atlanır (sınırı uzatmamak için).
+C=${SRC_CACHE:-/root/.cache/santa_src}; mkdir -p $C; N429=0; NDL=0; NCACHE=0
+fetch() {  # fetch <k|d> <ref> <stamp> <dir>
+  local kind=$1 ref=$2 stamp=$3 d=$4 key out; key=$(echo $ref | tr / _); mkdir -p $d
+  if [ -n "$stamp" ] && [ -d $C/$key ] && [ "$(cat $C/$key.stamp 2>/dev/null)" = "$stamp" ]; then
+    cp -al $C/$key/. $d/ 2>/dev/null || cp -r $C/$key/. $d/; NCACHE=$((NCACHE+1)); return 0; fi
+  [ $N429 -ge 3 ] && return 0
+  local rc=0
+  if [ $kind = k ]; then out=$(timeout 120 kaggle kernels output $ref -p $d </dev/null 2>&1) || rc=$?
+  else out=$(timeout 180 kaggle datasets download -d $ref -p $d --unzip </dev/null 2>&1) || rc=$?; fi
+  NDL=$((NDL+1))
+  if echo "$out" | grep -qE "429|rate limited"; then N429=$((N429+1)); return 0; fi
+  N429=0
+  # cache only clean downloads (no error, no timeout); a notebook without program files is cached too, so it is not re-fetched
+  if [ -n "$stamp" ] && [ $rc = 0 ] && ! echo "$out" | grep -qiE "error|exception"; then
+    if [ -d $C/$key ]; then find $C/$key -delete; fi; cp -al $d $C/$key 2>/dev/null || cp -r $d $C/$key; echo "$stamp" > $C/$key.stamp; fi
+  return 0
+}
+stamps() {  # CSV listing on stdin -> "ref stamp" lines (stamp = lastRunTime or lastUpdated)
+  python3 -I -c '
+import csv, sys
+r = csv.DictReader(l for l in sys.stdin if "," in l)
+for x in r:
+    st = x.get("lastRunTime") or x.get("lastUpdated") or ""
+    if x.get("ref"): print(x["ref"].replace("https://www.kaggle.com/datasets/", "").replace("https://www.kaggle.com/code/", ""), st.replace(" ", "T"))
+'
+}
 # notebook çıktıları: en son çalışan 60 + oy/popülerlik sırasındakiler
-for s in dateRun voteCount hotness; do kaggle kernels list --competition santa-2026 --sort-by $s --page-size 60 2>/dev/null | awk 'NR>2{print $1}'; done | sort -u > refs.txt
-for k in $(cat refs.txt); do d=$(echo $k | tr / _); mkdir -p $d; timeout 120 kaggle kernels output $k -p $d >/dev/null 2>&1 || true; done
+for s in dateRun voteCount hotness; do kaggle kernels list --competition santa-2026 --sort-by $s --page-size 60 -v 2>/dev/null | stamps; done | sort -u -k1,1 > refs_st.txt
+cut -d' ' -f1 refs_st.txt > refs.txt
+while read k st; do fetch k $k "$st" $(echo $k | tr / _); done < refs_st.txt
 # public dataset'ler (program paylaşılan dataset'ler, son güncellenenler)
-for q in "santa 2026" "santa-2026" "elf calculator"; do for pg in 1 2; do kaggle datasets list -s "$q" --sort-by updated --page $pg 2>/dev/null | awk 'NR>2{print $1}'; done; done | grep -iE "santa|elf" | grep -viE "squares|202[2-5]|leaderboard" | sort -u > dsrefs.txt
-for k in $(cat dsrefs.txt); do d=ds_$(echo $k | tr / _); mkdir -p $d; timeout 180 kaggle datasets download -d $k -p $d --unzip >/dev/null 2>&1 || true; done
+for q in "santa 2026" "santa-2026" "elf calculator"; do for pg in 1 2; do kaggle datasets list -s "$q" --sort-by updated --page $pg -v 2>/dev/null | stamps; done; done | grep -iE "santa|elf" | grep -viE "squares|202[2-5]|leaderboard" | sort -u -k1,1 > dsrefs_st.txt
+cut -d' ' -f1 dsrefs_st.txt > dsrefs.txt
+while read k st; do fetch d $k "$st" ds_$(echo $k | tr / _); done < dsrefs_st.txt
+echo "SOURCES: $NDL downloaded, $NCACHE unchanged from cache, 429 streak $N429"
 # kendi gizli Kaggle LNS çalıştırmamızın son tamamlanan çıktısı
-for kk in santa2026-d2-gpu-private santa2026-dag-lns-private santa2026-dag-lns-private-2 santa2026-triwalk-private-0 santa2026-triwalk-private-1 santa2026-triwalk-private-2 santa2026-triwalk-private-3 santa2026-triwalk-private-4; do mkdir -p own_$kk; timeout 300 kaggle kernels output mfurkanyumsak/$kk -p own_$kk >/dev/null 2>&1 || true; done
-mkdir -p own_colab; timeout 180 kaggle datasets download -d mfurkanyumsak/santa2026-colab-out -p own_colab --unzip >/dev/null 2>&1 || true   # Colab Pro koşusu (kaggle_tri/colab/)
-mkdir -p own_d2colab; timeout 180 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab-out -p own_d2colab --unzip >/dev/null 2>&1 || true   # Colab GPU D2 (kaggle_d2/colab/)
-mkdir -p own_d2colab2; timeout 180 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab2-out -p own_d2colab2 --unzip >/dev/null 2>&1 || true   # Colab D2 oturum 2 (12-15)
-mkdir -p own_d2rent; timeout 180 kaggle datasets download -d mfurkanyumsak/santa2026-d2rent-out -p own_d2rent --unzip >/dev/null 2>&1 || true   # kiralık GPU D2 (kaggle_d2/rent/)
+for kk in santa2026-d2-gpu-private santa2026-triwalk-private-0 santa2026-triwalk-private-1 santa2026-triwalk-private-2 santa2026-triwalk-private-3 santa2026-triwalk-private-4; do mkdir -p own_$kk; timeout 300 kaggle kernels output mfurkanyumsak/$kk -p own_$kk >/dev/null 2>&1 || true; done
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): mkdir -p own_colab; timeout 180 kaggle datasets download -d mfurkanyumsak/santa2026-colab-out -p own_colab --unzip >/dev/null 2>&1 || true   # Colab Pro koşusu (kaggle_tri/colab/)
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): mkdir -p own_d2colab; timeout 180 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab-out -p own_d2colab --unzip >/dev/null 2>&1 || true   # Colab GPU D2 (kaggle_d2/colab/)
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): mkdir -p own_d2colab2; timeout 180 kaggle datasets download -d mfurkanyumsak/santa2026-d2colab2-out -p own_d2colab2 --unzip >/dev/null 2>&1 || true   # Colab D2 oturum 2 (12-15)
+# 2026-12-22 kapalı (Colab 12-16'da bitti, kiralık yok): mkdir -p own_d2rent; timeout 180 kaggle datasets download -d mfurkanyumsak/santa2026-d2rent-out -p own_d2rent --unzip >/dev/null 2>&1 || true   # kiralık GPU D2 (kaggle_d2/rent/)
 # TPU kernelinde 222 işçinin tur dosyaları binlerce olabilir: yalnız özet dosyaları indir
 # --page-size 200 (2026-12-05): varsayılan 20/sayfa, binlerce çıktı dosyalı oturumda yüzlerce liste isteği = 429 istek sınırı
 mkdir -p own_santa2026-triwalk-private-tpu; timeout 600 kaggle kernels output mfurkanyumsak/santa2026-triwalk-private-tpu -p own_santa2026-triwalk-private-tpu \

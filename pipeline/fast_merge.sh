@@ -48,7 +48,7 @@ mkdir -p team $ROOT/team_cache
 [ $N429 -ge 3 ] && echo "FAST RATE-LIMITED: Kaggle 429, bu saatin kalan indirmeleri atlandı" || true
 REF=$(python3 -I - team/subs.json <<'PY' || true
 import json, sys
-try: S = json.load(open(sys.argv[1]))
+try: t = open(sys.argv[1]).read(); S = json.loads(t[t.find("["):])  # 2026-12-22: CLI "outdated version" warning line before the JSON
 except Exception: sys.exit()
 c = [s for s in S if s.get("status") == "SubmissionStatus.COMPLETE" and s.get("publicScore") and s.get("fileName") != "submission_best.csv"]
 if c: print(min(c, key=lambda s: float(s["publicScore"]))["ref"])

@@ -29,7 +29,7 @@ fetch() {  # fetch <k|d> <ref> <stamp> <dir>
 stamps() {  # CSV listing on stdin -> "ref stamp" lines (stamp = lastRunTime or lastUpdated)
   python3 -I -c '
 import csv, sys
-r = csv.DictReader(l for l in sys.stdin if "," in l)
+r = csv.DictReader(l for l in sys.stdin if "," in l and not l.startswith("Warning"))  # CLI "outdated version" line has a comma
 for x in r:
     st = x.get("lastRunTime") or x.get("lastUpdated") or ""
     if x.get("ref"): print(x["ref"].replace("https://www.kaggle.com/datasets/", "").replace("https://www.kaggle.com/code/", ""), st.replace(" ", "T"))

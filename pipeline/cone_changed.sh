@@ -35,6 +35,7 @@ python3 gen_queries.py $PZ $W/gen1.csv $W/q1.txt | tail -1
 if [ -s $W/q1.txt ]; then
 bash $REPO/pipeline/cone_round.sh $W/q1.txt 0 $W/out1 | grep -v "%|" | tee $W/r1.txt
 else mkdir -p $W/out1; : > $W/out1/all.txt; : > $W/r1.txt; fi
+grep -q "CONE WAIT" $W/r1.txt && { echo "CONE WAIT: 1. tur kuyrukta; koni tabanı güncellenmedi. Toplamak için: WORK=$W bash <scratchpad>/cone_finish.sh (cone_changed.sh 2. tur kısmı)"; exit 0; }   # 12-28: kuyruktaki 2. tur kayboluyordu
 M1=$(grep -o "GPU kernel süresi dk: [0-9.]*" $W/r1.txt | awk '{print $NF}'); echo "$(date -u +%F) $(date -u +%H:%M) ${M1:-0} changed-r1" >> $LOG
 grep SAVING $W/out1/all.txt > $W/s1.txt || true
 python3 apply_sav.py $PZ $W/gen1.csv $W/a1.csv $W/s1.txt | tail -1

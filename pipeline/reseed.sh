@@ -46,6 +46,13 @@ try:
     cut24 = (datetime.datetime.utcnow() - datetime.timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
     hot24 |= {r["id"] for r in csv.DictReader(open(hist)) if r["snapshot_utc"] >= cut24 and r["id"] in N}
 except Exception as e: print("history yok", e)
+# 2026-12-29: recent36.txt = puzzles whose best program changed in the last 36 h, newest first (k3/k4 short reheats, slow_run.py)
+cut36 = (datetime.datetime.utcnow() - datetime.timedelta(hours=36)).strftime("%Y-%m-%d %H:%M")
+last = {}
+for t, k in LOG:
+    if t >= cut36 and k in N: last[k] = max(t, last.get(k, ""))
+open(os.path.join(os.path.dirname(hotf), "recent36.txt"), "w").write("".join(k + "\n" for k in sorted(last, key=lambda k: (last[k], k), reverse=True)))
+print("recent36", len(last))
 # 2026-12-17: known-shorter puzzles from per-puzzle lengths other teams publish (pipeline/len_targets.py -> len_targets.csv):
 # a shorter program provably exists there. The LEN_TOP largest gaps join hot24 (kernel focus), all of them join hot.txt
 # (second slot for CPU kernels, x3 weight in the D2 driver). Gaps are recomputed against the new best, so solved ones drop out.

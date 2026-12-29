@@ -70,24 +70,47 @@ T = sorted(T, key=lambda k: TRIED.get(k, 0))   # stable: gap order inside each t
 # 2026-12-21 A/B: shards 0-1 (k1, k2) run 2 waves of ~4300 s jobs, shards 2-3 (k3, k4) 1 wave of ~8600 s jobs (slower cooling;
 # fleongg ran 5760 s). Compare wins per job by kernel; the unused targets of k3/k4 stay untried for the next round.
 WAVES = 2 if SHARD < 2 else 1
-mine = T[:2 * threads * NSHARD][SHARD::NSHARD][:WAVES * threads]
-print("targets", len(T), "tried", len(TRIED), "waves", WAVES, "mine", mine, flush=True)
+# 2026-12-29 A/B: shards 2-3 (k3, k4) run short reheats instead: 300 s jobs with fleongg's reheat settings (shi 0.3 -> slo 0.02,
+# engine/reheat.cfg) from our best program, on the puzzles whose best program changed in the last 36 h (recent36.txt from
+# reseed.sh, newest first), split between k3 and k4 and repeated with new seeds until the budget is used. Public measurement with
+# the same engine (topic 773799): 31 finds per 100 CPU h on programs changed < 36 h ago, 8 at 36-60 h, 0 on older ones.
+# k1/k2 keep the least-tried long cooling above, so the two modes can be compared per CPU hour. Fewer than 4 recent puzzles:
+# k3/k4 fall back to long cooling. The log line says "reheat ... list" (not "mine"), so reseed.sh does not count these as tries.
+RSECS = 300
+try: RH = [k for k in open(pick("recent36.txt", "santa2026-best-programs")).read().split() if k in B and len(B[k]) >= 10]
+except Exception: RH = []
+REHEAT = SHARD >= 2 and len(RH) >= 4
+if REHEAT:
+    mine = RH[SHARD - 2::2]
+    print("reheat recent36", len(RH), "list", mine, flush=True)
+else:
+    mine = T[:2 * threads * NSHARD][SHARD::NSHARD][:WAVES * threads]
+    print("targets", len(T), "tried", len(TRIED), "waves", WAVES, "mine", mine, flush=True)
 
 exe = WORK / "anneal"
 subprocess.run(["g++", "-O3", "-march=native", "-std=c++20", "-pthread", str(SRC), "-o", str(exe)], check=True)
 print("compiled at", round(time.time() - T0), "s", flush=True)
 secs = max(600.0, (BUDGET - (time.time() - T0) - WAVES * 200 - 300) / WAVES)   # WAVES waves of `threads` jobs; ~120 s repair per job
+cfg = CFG
+if REHEAT:
+    secs = RSECS; cfg = WORK / "reheat.cfg"
+    cfg.write_text("reheat deep=1 h=1 M=200 shi=0.3 slo=0.02 shr=0.03\n")   # = fleongg engine/reheat.cfg
+    nj = threads * max(1, int((BUDGET - (time.time() - T0) - 600) / (RSECS + 30)))   # ~30 s end step per job
+    mine = [mine[i % len(mine)] for i in range(nj)]
 with open(WORK / "jobs.txt", "w") as f:
     for k in mine:
-        prog = ST[k] if k in ST and TRIED.get(k, 0) % 2 == 1 and replay(P[k], ST[k]) else B[k]
+        prog = B[k] if REHEAT else ST[k] if k in ST and TRIED.get(k, 0) % 2 == 1 and replay(P[k], ST[k]) else B[k]
         f.write(f"J {k} {secs:.0f} {random.randrange(1, 10**9)} {len(prog)}\n")
         for op, i, j, d in prog: f.write(f"{op} {i} {j} {d}\n")
-print("secs per job", round(secs), flush=True)
+print("secs per job", round(secs), "jobs", len(mine), flush=True)
 with open(WORK / "log.txt", "w") as lf:
-    subprocess.run([str(exe), "--puzzles", str(PUZ), "--best", str(BEST), "--jobs", str(WORK / "jobs.txt"),
-                    "--threads", str(threads), "--secs", f"{secs:.0f}", "--cyc", f"{secs:.0f}", "--rb", "0.5",
-                    "--cfg", str(CFG), "--out", str(WORK / "out.txt")], stdout=lf, stderr=subprocess.STDOUT,
-                   timeout=max(60, BUDGET + 1500 - (time.time() - T0)))
+    try:
+        subprocess.run([str(exe), "--puzzles", str(PUZ), "--best", str(BEST), "--jobs", str(WORK / "jobs.txt"),
+                        "--threads", str(threads), "--secs", f"{secs:.0f}", "--cyc", f"{secs:.0f}", "--rb", "0.5",
+                        "--cfg", str(cfg), "--out", str(WORK / "out.txt")], stdout=lf, stderr=subprocess.STDOUT,
+                       timeout=max(60, BUDGET + 1500 - (time.time() - T0)))
+    except subprocess.TimeoutExpired:
+        print("engine timeout: keeping the jobs already written to out.txt", flush=True)   # out.txt is flushed per job
 print(open(WORK / "log.txt").read()[-3000:], flush=True)
 
 gain = 0

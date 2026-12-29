@@ -19,6 +19,7 @@ def main(pz, out, *subs):
             p = P[r["id"]]
             try: prog = json.loads(r["program"])
             except Exception: continue
+            if not isinstance(prog, list): continue  # 12-29: id/program sütunlu ama program=sayı olan dosyalar (ör. observations.csv)
             if r["id"] in best and len(best[r["id"]]) <= len(prog): continue
             ok, _ = run(prog, json.loads(p["starting_values"]), json.loads(p["targets"]), int(p["value_limit"]))
             if ok: best[r["id"]] = prog; src[r["id"]] = f

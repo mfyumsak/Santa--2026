@@ -79,9 +79,11 @@ WAVES = 2 if SHARD < 2 else 1
 RSECS = 300
 try: RH = [k for k in open(pick("recent36.txt", "santa2026-best-programs")).read().split() if k in B and len(B[k]) >= 10]
 except Exception: RH = []
-REHEAT = SHARD >= 2 and len(RH) >= 4
+# 2026-12-30: after 6 rounds reheat 5 wins / 1248 jobs vs long cooling 1 / 96 (same CPU time), k2 joins the reheats;
+# k1 stays on long cooling as the control. The recent puzzles are split three ways (k2, k3, k4).
+REHEAT = SHARD >= 1 and len(RH) >= 4
 if REHEAT:
-    mine = RH[SHARD - 2::2]
+    mine = RH[SHARD - 1::3]
     print("reheat recent36", len(RH), "list", mine, flush=True)
 else:
     mine = T[:2 * threads * NSHARD][SHARD::NSHARD][:WAVES * threads]

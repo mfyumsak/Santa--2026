@@ -82,9 +82,18 @@ except Exception: RH = []
 # 2026-12-30: after 6 rounds reheat 5 wins / 1248 jobs vs long cooling 1 / 96 (same CPU time), k2 joins the reheats;
 # k1 stays on long cooling as the control. The recent puzzles are split three ways (k2, k3, k4).
 REHEAT = SHARD >= 1 and len(RH) >= 4
+# 2026-12-30: k4 reheats start from alt36.csv (reseed.sh: the most different valid program of the same length found in the
+# merge sources, e.g. k0's walk states or a teammate's file) instead of our best, where there is one. Topic 770774: about
+# half of another team's wins came from such equal-length alternatives. A k4 GAIN on a puzzle listed in "alt seeds" is one.
+try: ALT = {r["id"]: json.loads(r["program"]) for r in csv.DictReader(open(pick("alt36.csv", "santa2026-best-programs")))}
+except Exception: ALT = {}
+ALTSEED = REHEAT and SHARD == 3
 if REHEAT:
     mine = RH[SHARD - 1::3]
     print("reheat recent36", len(RH), "list", mine, flush=True)
+    if ALTSEED:
+        ALT = {k: p for k, p in ALT.items() if k in mine and len(p) == len(B[k]) and p != B[k] and replay(P[k], p)}
+        print("alt seeds", sorted(ALT), flush=True)
 else:
     mine = T[:2 * threads * NSHARD][SHARD::NSHARD][:WAVES * threads]
     print("targets", len(T), "tried", len(TRIED), "waves", WAVES, "mine", mine, flush=True)
@@ -101,7 +110,7 @@ if REHEAT:
     mine = [mine[i % len(mine)] for i in range(nj)]
 with open(WORK / "jobs.txt", "w") as f:
     for k in mine:
-        prog = B[k] if REHEAT else ST[k] if k in ST and TRIED.get(k, 0) % 2 == 1 and replay(P[k], ST[k]) else B[k]
+        prog = (ALT.get(k, B[k]) if ALTSEED else B[k]) if REHEAT else ST[k] if k in ST and TRIED.get(k, 0) % 2 == 1 and replay(P[k], ST[k]) else B[k]
         f.write(f"J {k} {secs:.0f} {random.randrange(1, 10**9)} {len(prog)}\n")
         for op, i, j, d in prog: f.write(f"{op} {i} {j} {d}\n")
 print("secs per job", round(secs), "jobs", len(mine), flush=True)

@@ -141,6 +141,8 @@ C = collections.Counter(r[2] for r in rows + new if len(r) > 3 and str(r[3]) == 
 open(out, "w").write("".join(f"{k} {n}\n" for k, n in sorted(C.items())))
 print("slow_tried +", len(new), "jobs,", len(C), "puzzles counted on the current program,", len(A) - len(C), "reset by a changed program")
 PY
+# 2026-12-30: k4 reheat seeds = equal-length alternatives of the recent36 puzzles from this run's sources (pipeline/alt36.py)
+python3 -I $REPO/pipeline/alt36.py $W $ROOT/submission_best.csv $DS/recent36.txt $ROOT/data/puzzles.csv $DS/alt36.csv || true
 cp $ROOT/submission_best.csv $DS/best.csv
 # 2026-12-22: under Kaggle 429s the D0 listing came back empty and CreateDatasetVersion failed, yet the old file date
 # (non-empty, != "") passed the check below, so rounds 34-39 were pushed on the stale 123,975 dataset. Now both must succeed.
